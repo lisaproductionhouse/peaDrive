@@ -101,6 +101,36 @@ svg.i { width: 1em; height: 1em; flex-shrink: 0; fill: none; stroke: currentColo
 .pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; overflow: hidden; position: relative; }
 .pane.drop { border: 2px solid var(--accent); }
 .pane.drop::after { content: ""; position: absolute; inset: 0; background: rgba(var(--accent-rgb), .1); pointer-events: none; }
+
+/* ===== Kéo thả =====
+   (1) Khung Drive nhận file/thư mục kéo từ File Explorer / Finder: `.ext` = đang có phiên kéo từ ngoài (hiện gợi ý đích), `.drop` = con trỏ đang ở khung này
+       (dùng lại kiểu .pane.drop của kéo nội bộ), `.no` = Drive chưa nhận được (chưa đăng nhập / Link Mode / chưa mở thư mục Drive) → đỏ + nêu lý do.
+   (2) Kéo nội bộ giữa hai khung: "bóng" bám con trỏ + con trỏ chuột đổi theo (grabbing / copy khi đang ở khung đích hợp lệ). */
+.dropzone { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 14px; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .12s ease, visibility .12s; }
+.dropzone::before { content: ""; position: absolute; inset: 6px; border: 2px dashed rgba(var(--accent-rgb), .6); border-radius: 8px; background: rgba(var(--accent-rgb), .06); }
+.pane.ext .dropzone { opacity: 1; visibility: visible; }
+.dz-card { position: relative; max-width: min(380px, 100%); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding: 16px 22px; border-radius: 14px; text-align: center; background: var(--menu-bg); border: 1px solid rgba(var(--accent-rgb), .55); box-shadow: 0 10px 34px rgba(0, 0, 0, .35); }
+.dz-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: calc(19px * var(--fs)); color: var(--accent-text); background: rgba(var(--accent-rgb), .16); }
+.dz-t { font-size: calc(12.5px * var(--fs)); font-weight: 600; }
+.dz-s { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: calc(10.5px * var(--fs)); color: var(--text-2); }
+.dz-s .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
+.dz-s > :not(.name) { flex-shrink: 0; white-space: nowrap; }   /* chỉ tên thư mục đích co lại (cắt bằng …), số mục và mũi tên giữ nguyên */
+.pane.ext.drop .dropzone::before { display: none; }   /* viền + tô nhạt đã do .pane.drop đảm nhiệm */
+.pane.ext.drop .dz-card { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.pane.ext.drop .dz-ic { background: rgba(255, 255, 255, .22); color: var(--on-accent); }
+.pane.ext.drop .dz-s, .pane.ext.drop .dz-s .name { color: var(--on-accent); }
+.pane.ext.no .dropzone::before { border-color: rgba(255, 107, 107, .65); background: rgba(255, 107, 107, .06); }
+.pane.ext.no .dz-card, .pane.ext.drop.no .dz-card { background: var(--menu-bg); color: var(--text); border-color: rgba(255, 107, 107, .6); }
+.pane.ext.no .dz-ic, .pane.ext.drop.no .dz-ic { color: var(--red); background: rgba(255, 107, 107, .16); }
+.pane.ext.no .dz-s { display: none; }
+.pane.drop.no { border-color: var(--red); }
+.pane.drop.no::after { background: rgba(255, 107, 107, .1); }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 3000; display: flex; align-items: center; gap: 8px; max-width: 260px; padding: 6px 10px; border-radius: 8px; background: var(--menu-bg); border: 1px solid rgba(var(--accent-rgb), .6); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); font-size: calc(11.5px * var(--fs)); opacity: .96; pointer-events: none; will-change: transform; }
+.drag-ghost .dg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drag-ghost b { flex-shrink: 0; min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: calc(10px * var(--fs)); text-align: center; }
+body.pd-dragging, body.pd-dragging * { cursor: grabbing !important; }
+body.pd-dragging.pd-can-drop, body.pd-dragging.pd-can-drop * { cursor: copy !important; }
+@media (prefers-reduced-motion: reduce) { .dropzone { transition: none; } }
 .pane-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 12px; min-height: 40px; }
 .pane-icon { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-size: calc(13px * var(--fs)); flex-shrink: 0; }
 .pane-icon.local { color: var(--blue); background: rgba(74,157,255,.09); }

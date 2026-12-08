@@ -1133,6 +1133,391 @@ test('quản lý Smart Upload: nút ⚡ hiện khi có thư mục đang theo dõ
 });
 
 
+// ───────────────────────── Kéo thả: nội bộ giữa hai khung + file kéo từ File Explorer / Finder ─────────────────────────
+// Cửa sổ bật dragDropEnabled nên HTML5 drag-drop bị Tauri chặn (cả Windows lẫn macOS): kéo nội bộ tự dựng bằng chuột (app.js), file từ ngoài tới qua
+// sự kiện native → cầu nối → 'peadrive:filedrag'. jsdom không có bố cục nên giả lập document.elementFromPoint: x < 600 → khung Máy, còn lại → khung Drive.
+const LEFT = { x: 200, y: 200 }, RIGHT = { x: 800, y: 200 };
+async function bootDnd(backend, { platform, dpr } = {}) {
+  const box = { emit: null };
+  const app = await boot(backend, (w) => {
+    // Giống runtime của Tauri: getCurrentWebview().onDragDropEvent(cb) trả Promise<unlisten>; bài thử bắn sự kiện native bằng box.emit.
+    w.__TAURI__.webview = { getCurrentWebview: () => ({ onDragDropEvent: (cb) => { box.emit = cb; return Promise.resolve(() => {}); } }) };
+    if (platform) Object.defineProperty(w.navigator, 'platform', { value: platform, configurable: true });
+    if (dpr) Object.defineProperty(w, 'devicePixelRatio', { value: dpr, configurable: true });
+  });
+  app.hits = [];
+  app.document.elementFromPoint = (x, y) => { app.hits.push({ x, y }); return app.document.getElementById(x < 600 ? 'localList' : 'driveList'); };
+  await until(() => box.emit, 'cầu nối đã đăng ký kéo-thả native');
+  app.native = (payload) => box.emit({ payload });
+  app.pane = (id) => app.document.getElementById(id);
+  return app;
+}
+const mouse = (app, target, type, pt, init = {}) => {
+  const ev = new app.window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'mouseup' ? 0 : 1, clientX: pt.x, clientY: pt.y, ...init });
+  target.dispatchEvent(ev);
+  return ev;
+};
+const driveRow = (app, name) => [...rows(app)].find((r) => r.textContent.includes(name));
+const ready2 = (app) => until(() => localRows(app).length === 5 && rows(app).length === 5, 'hai khung đã tải');
+const dz = (app) => ({ title: app.document.getElementById('driveDropTitle').textContent, count: app.document.getElementById('driveDropCount').textContent, dest: app.document.getElementById('driveDropDest').textContent });
+const cls = (app, id, c) => app.pane(id).classList.contains(c);
+
+test('kéo nội bộ Máy → Drive: bóng + viền khung đích hiện đúng lúc, nhả thì tải lên đúng các mục đang chọn', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    const doc = app.document;
+    localRow(app, 'DSC00123.ARW').click();
+    localRow(app, 'final.mp4').dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    assert.deepEqual(localSel(app), ['DSC00123.ARW', 'final.mp4']);
+    assert.equal(localRow(app, 'final.mp4').getAttribute('draggable'), null, 'không còn dùng HTML5 draggable');
+
+    mouse(app, localRow(app, 'final.mp4'), 'mousedown', { x: 100, y: 100 });
+    mouse(app, doc, 'mousemove', { x: 103, y: 101 });
+    assert.equal(doc.querySelector('.drag-ghost'), null, 'dưới ngưỡng 5px vẫn chỉ là bấm');
+    mouse(app, doc, 'mousemove', { x: 300, y: 120 });                       // vượt ngưỡng, còn ở khung nguồn
+    const ghost = doc.querySelector('.drag-ghost');
+    assert.ok(ghost, 'bóng hiện khi vượt ngưỡng');
+    assert.equal(ghost.querySelector('.dg-name').textContent, 'DSC00123.ARW');
+    assert.equal(ghost.querySelector('b').textContent, '2', 'huy hiệu số mục đang kéo');
+    assert.equal(cls(app, 'drivePane', 'drop') || cls(app, 'localPane', 'drop'), false, 'ở khung nguồn thì chưa tô khung nào');
+    mouse(app, doc, 'mousemove', { x: 800, y: 120 });                       // sang khung Drive
+    assert.equal(cls(app, 'drivePane', 'drop'), true);
+    assert.equal(cls(app, 'localPane', 'drop'), false);
+    assert.ok(doc.body.classList.contains('pd-dragging') && doc.body.classList.contains('pd-can-drop'));
+    assert.match(ghost.style.transform, /translate\(814px, 134px\)/, 'bóng bám con trỏ');
+    mouse(app, doc, 'mouseup', { x: 800, y: 120 });
+    await until(() => uploadCalls(b).length === 1, 'gọi /api/transfer/upload');
+    assert.deepEqual(plain(uploadCalls(b)[0].body), { folder_id: 'root', paths: [pathOf('DSC00123.ARW'), pathOf('final.mp4')] });
+    assert.equal(doc.querySelector('.drag-ghost'), null, 'bóng đã gỡ');
+    assert.equal(cls(app, 'drivePane', 'drop'), false);
+    assert.equal(doc.body.classList.contains('pd-dragging'), false);
+    assert.deepEqual(localSel(app), ['DSC00123.ARW', 'final.mp4'], 'vùng chọn giữ nguyên');
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo nội bộ: kéo hàng chưa chọn thì chỉ chọn hàng đó (giống hành vi khi còn dùng HTML5)', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    localRow(app, 'DSC00123.ARW').click();
+    mouse(app, localRow(app, 'final.mp4'), 'mousedown', { x: 100, y: 100 });   // hàng chưa được chọn
+    mouse(app, app.document, 'mousemove', { x: 400, y: 110 });
+    assert.deepEqual(localSel(app), ['final.mp4']);
+    mouse(app, app.document, 'mousemove', RIGHT);
+    mouse(app, app.document, 'mouseup', RIGHT);
+    await until(() => uploadCalls(b).length === 1, 'tải lên');
+    assert.deepEqual(plain(uploadCalls(b)[0].body.paths), [pathOf('final.mp4')]);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo nội bộ Drive → Máy: gọi tải xuống đúng ID, tô khung Máy chứ không phải khung Drive', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    mouse(app, driveRow(app, 'big.bin'), 'mousedown', RIGHT);
+    mouse(app, app.document, 'mousemove', { x: RIGHT.x, y: RIGHT.y + 30 });
+    assert.equal(cls(app, 'drivePane', 'drop'), false, 'khung nguồn không được tô');
+    mouse(app, app.document, 'mousemove', LEFT);
+    assert.equal(cls(app, 'localPane', 'drop'), true);
+    assert.equal(cls(app, 'drivePane', 'drop'), false);
+    mouse(app, app.document, 'mouseup', LEFT);
+    await until(() => hasCall(b, 'POST', '/api/transfer/download'), 'gọi tải xuống');
+    const call = b.calls.find((c) => c.url === '/api/transfer/download');
+    assert.equal(call.body.dest_dir, LOCAL_LIST.current_path);
+    assert.deepEqual(plain(call.body.items.map((i) => i.id)), ['FILEID_1234567890abcdef']);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo nội bộ: Esc huỷ, nhả trong khung nguồn không tải, chuột phải không kéo, cú click sau khi kéo bị nuốt', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    const doc = app.document;
+    localRow(app, 'DSC00123.ARW').click();
+    localRow(app, 'final.mp4').dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    // a) Esc giữa chừng: không tải, không xoá vùng chọn
+    mouse(app, localRow(app, 'final.mp4'), 'mousedown', { x: 100, y: 100 });
+    mouse(app, doc, 'mousemove', RIGHT);
+    assert.ok(doc.querySelector('.drag-ghost'));
+    const esc = new app.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    doc.dispatchEvent(esc);
+    assert.equal(esc.defaultPrevented, true);
+    assert.equal(doc.querySelector('.drag-ghost'), null);
+    assert.equal(cls(app, 'drivePane', 'drop'), false);
+    mouse(app, doc, 'mouseup', RIGHT);
+    assert.deepEqual(localSel(app), ['DSC00123.ARW', 'final.mp4'], 'Esc huỷ kéo chứ không xoá vùng chọn');
+    // b) Nhả trong chính khung nguồn: không làm gì; cú click ngay sau đó (trình duyệt vẫn sinh ra) bị nuốt nên vùng chọn không bị đặt lại
+    const row = localRow(app, 'final.mp4');
+    mouse(app, row, 'mousedown', { x: 100, y: 100 });
+    mouse(app, doc, 'mousemove', { x: 100, y: 160 });
+    mouse(app, doc, 'mouseup', { x: 100, y: 160 });
+    row.click();
+    assert.deepEqual(localSel(app), ['DSC00123.ARW', 'final.mp4'], 'click sau khi kéo bị nuốt');
+    await sleep(15);
+    row.click();                                                           // cờ nuốt click đã nhả: bấm bình thường lại hoạt động
+    assert.deepEqual(localSel(app), ['final.mp4']);
+    // c) Chuột phải không bắt đầu kéo
+    mouse(app, row, 'mousedown', { x: 100, y: 100 }, { button: 2, buttons: 2 });
+    mouse(app, doc, 'mousemove', RIGHT, { buttons: 2 });
+    assert.equal(doc.querySelector('.drag-ghost'), null);
+    // d) Nhả chuột ngoài cửa sổ (mất mouseup): lần mousemove kế tiếp với buttons = 0 thì tự dừng
+    mouse(app, row, 'mousedown', { x: 100, y: 100 });
+    mouse(app, doc, 'mousemove', RIGHT);
+    assert.ok(doc.querySelector('.drag-ghost'));
+    mouse(app, doc, 'mousemove', RIGHT, { buttons: 0 });
+    assert.equal(doc.querySelector('.drag-ghost'), null);
+    await sleep(60);
+    assert.equal(uploadCalls(b).length, 0, 'không lần nào được tải lên');
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo nội bộ: ổ đĩa / lối tắt ở màn "Máy tính" không kéo được; kéo dragstart mặc định (ảnh, liên kết) bị chặn', async () => {
+  const app = await bootDnd(makeBackend({ local: LOCAL_LIST }));
+  try {
+    await ready2(app);
+    await app.window.loadLocal('::drives');
+    await until(() => localRows(app).length === 2, 'màn Máy tính');
+    mouse(app, localRows(app)[0], 'mousedown', { x: 100, y: 100 });
+    mouse(app, app.document, 'mousemove', RIGHT);
+    assert.equal(app.document.querySelector('.drag-ghost'), null);
+    mouse(app, app.document, 'mouseup', RIGHT);
+    const ev = new app.window.Event('dragstart', { bubbles: true, cancelable: true });
+    app.document.getElementById('driveList').dispatchEvent(ev);
+    assert.equal(ev.defaultPrevented, true, 'không để hệ điều hành bắt đầu một phiên kéo HTML5');
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('cầu nối kéo-thả native: đổi sự kiện của Tauri thành "peadrive:filedrag" và quy toạ độ về CSS px (Windows: pixel vật lý ÷ DPR)', async () => {
+  const app = await bootDnd(makeBackend(), { platform: 'Win32', dpr: 1.5 });
+  try {
+    const seen = [];
+    app.window.addEventListener('peadrive:filedrag', (e) => seen.push(plain(e.detail)));
+    app.native({ type: 'enter', paths: ['C:\\a.mp4'], position: { x: 1200, y: 300 } });
+    app.native({ type: 'over', position: { x: 1203, y: 301.5 } });
+    app.native({ type: 'drop', paths: ['C:\\a.mp4'], position: { x: 1200, y: 300 } });
+    app.native({ type: 'leave' });
+    assert.deepEqual(seen, [
+      { type: 'enter', paths: ['C:\\a.mp4'], x: 800, y: 200 },
+      { type: 'over', paths: [], x: 802, y: 201 },
+      { type: 'drop', paths: ['C:\\a.mp4'], x: 800, y: 200 },
+      { type: 'leave', paths: [] },
+    ]);
+  } finally { app.close(); }
+});
+
+test('cầu nối kéo-thả native: trên macOS toạ độ đã là điểm logic nên KHÔNG chia DPR; chạy ngoài Tauri thì không đăng ký gì', async () => {
+  const app = await bootDnd(makeBackend({ connected: true }), { platform: 'MacIntel', dpr: 2 });
+  try {
+    await until(() => rows(app).length === 5, 'Drive đã tải');
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: { x: 800, y: 200 } });
+    assert.deepEqual(app.hits.at(-1), { x: 800, y: 200 }, 'macOS: giữ nguyên, không ÷ 2');
+    assert.equal(cls(app, 'drivePane', 'drop'), true, 'đúng khung Drive');
+  } finally { app.close(); }
+  // Không có __TAURI__.webview (trình duyệt thường, bản Tauri cũ): cầu nối bỏ qua, app vẫn chạy bình thường.
+  const plainApp = await boot(makeBackend());
+  try {
+    await until(() => rows(plainApp).length === 5, 'Drive đã tải');
+    assert.deepEqual(plainApp.errors, []);
+  } finally { plainApp.close(); }
+});
+
+test('kéo file từ ngoài vào: gợi ý đích khi vào cửa sổ, viền khung Drive khi rê tới, thả thì tải lên đúng thư mục Drive đang mở', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    const paths = ['/Users/me/Videos/a.mp4', '/Users/me/Videos/Dự án', '/Users/me/Videos/a.mp4'];   // trùng thì gộp
+    app.native({ type: 'enter', paths, position: { x: 50, y: 50 } });                                 // vào ở khung Máy
+    assert.equal(cls(app, 'drivePane', 'ext'), true, 'khung Drive hiện gợi ý đích');
+    assert.equal(cls(app, 'drivePane', 'drop'), false, 'chưa rê tới khung Drive');
+    assert.deepEqual(dz(app), { title: 'Kéo tới khung này để tải lên', count: '2 mục', dest: 'Drive của tôi' });
+    app.native({ type: 'over', position: RIGHT });                                                    // rê sang khung Drive
+    assert.equal(cls(app, 'drivePane', 'drop'), true, 'dùng lại kiểu .drop của kéo nội bộ');
+    assert.equal(cls(app, 'drivePane', 'no'), false);
+    assert.equal(dz(app).title, 'Thả để tải lên');
+    app.native({ type: 'over', position: LEFT });                                                     // rê ra lại
+    assert.equal(cls(app, 'drivePane', 'drop'), false);
+    app.native({ type: 'over', position: RIGHT });
+    app.native({ type: 'drop', paths, position: RIGHT });
+    await until(() => uploadCalls(b).length === 1, 'gọi /api/transfer/upload');
+    assert.deepEqual(plain(uploadCalls(b)[0].body), { folder_id: 'root', paths: ['/Users/me/Videos/a.mp4', '/Users/me/Videos/Dự án'] });
+    for (const c of ['ext', 'drop', 'no']) assert.equal(cls(app, 'drivePane', c), false, `đã dọn .${c}`);
+    await until(() => toastText(app) === 'Đã thêm 2 file vào hàng đợi tải lên', 'thông báo kết quả');
+    assert.equal(app.document.getElementById('toast').classList.contains('err'), false);
+
+    // Đang ở trong thư mục "Tài liệu" của Drive: nhãn đích và folder_id đổi theo
+    driveRow(app, 'Tài liệu').dispatchEvent(new app.window.MouseEvent('dblclick', { bubbles: true }));
+    await until(() => app.window.eval('driveFolderID()') === 'FOLDER1_1234567890', 'đã vào thư mục Tài liệu');   // const toàn cục: đọc qua eval
+    app.native({ type: 'enter', paths: ['/Users/me/b.jpg'], position: RIGHT });
+    assert.deepEqual(dz(app), { title: 'Thả để tải lên', count: '1 mục', dest: 'Tài liệu' });
+    app.native({ type: 'drop', paths: ['/Users/me/b.jpg'], position: RIGHT });
+    await until(() => uploadCalls(b).length === 2, 'tải lên lần 2');
+    assert.deepEqual(plain(uploadCalls(b)[1].body), { folder_id: 'FOLDER1_1234567890', paths: ['/Users/me/b.jpg'] });
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('thả file từ ngoài ra ngoài khung Drive: không tải gì, nhắc thả vào khung Drive; kéo ra khỏi cửa sổ (leave) thì dọn sạch', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: LEFT });
+    app.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: LEFT });
+    await sleep(40);
+    assert.equal(uploadCalls(b).length, 0);
+    assert.equal(toastText(app), 'Hãy thả vào khung Google Drive để tải lên');
+    assert.equal(app.document.getElementById('toast').classList.contains('err'), true);
+    assert.equal(cls(app, 'drivePane', 'ext'), false);
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(cls(app, 'drivePane', 'drop'), true);
+    app.native({ type: 'leave' });
+    for (const c of ['ext', 'drop', 'no']) assert.equal(cls(app, 'drivePane', c), false, `leave dọn .${c}`);
+    app.native({ type: 'over', position: RIGHT });                         // `over` mồ côi (không có enter trước đó) bị bỏ qua
+    assert.equal(cls(app, 'drivePane', 'ext'), false);
+    assert.equal(uploadCalls(b).length, 0);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo file từ ngoài khi Drive chưa nhận được (chưa kết nối / Link Mode / chưa mở thư mục): viền đỏ kèm lý do, thả thì báo và không tải', async () => {
+  // chưa kết nối
+  const b1 = makeBackend({ connected: false, local: LOCAL_LIST });
+  const a1 = await bootDnd(b1);
+  try {
+    await until(() => /Kết nối Google Drive/.test(a1.document.getElementById('driveList').textContent), 'màn đăng nhập');
+    a1.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(cls(a1, 'drivePane', 'no'), true);
+    assert.equal(dz(a1).title, 'Chưa kết nối Google Drive');
+    assert.equal(a1.document.querySelector('#driveDrop use').getAttribute('href'), '#i-warn');
+    a1.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    const dlg = await until(() => a1.document.querySelector('.dialog'), 'hộp thoại báo chưa kết nối');
+    assert.match(dlg.textContent, /Chưa kết nối Google Drive/);
+    assert.equal(uploadCalls(b1).length, 0);
+    assert.deepEqual(a1.errors, []);
+  } finally { a1.close(); }
+  // Link Mode và "Được chia sẻ với tôi" ở gốc (chưa mở thư mục nào): đúng các lý do mà nút Tải lên cũng dùng
+  const b2 = makeBackend({ local: LOCAL_LIST });
+  const a2 = await bootDnd(b2);
+  try {
+    await ready2(a2);
+    a2.window.eval("S.mode = 'link'");
+    a2.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(dz(a2).title, 'Không thể tải lên ở chế độ Link');
+    assert.equal(cls(a2, 'drivePane', 'no') && cls(a2, 'drivePane', 'drop'), true, 'rê vào: viền đỏ');
+    a2.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    const dlg = await until(() => a2.document.querySelector('.dialog'), 'hộp thoại Link Mode');
+    assert.match(dlg.textContent, /Không thể tải lên ở chế độ Link/);
+    dlg.querySelector('.acts button').click();
+    a2.window.eval("S.mode = 'my'; S.location = 'shared'; S.drive.crumbs = []");
+    a2.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(dz(a2).title, 'Chưa chọn thư mục Drive');
+    a2.native({ type: 'leave' });
+    assert.equal(uploadCalls(b2).length, 0, 'cả hai trường hợp đều không gọi backend');
+    assert.deepEqual(a2.errors, []);
+  } finally { a2.close(); }
+});
+
+test('kéo thứ không phải file (không có đường dẫn) hoặc khi đang mở hộp thoại / app bị chặn: không gợi ý, không tải gì', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    // văn bản / ảnh kéo từ trình duyệt: có sự kiện nhưng không có đường dẫn → không vẽ gì và cũng không hẹn giờ dọn dẹp
+    const timers = [], orig = app.window.setTimeout;
+    app.window.setTimeout = (fn, ms, ...a) => (ms === 10000 ? (timers.push(fn), timers.length) : orig.call(app.window, fn, ms, ...a));
+    app.native({ type: 'enter', paths: [], position: RIGHT });
+    app.native({ type: 'over', position: RIGHT });
+    assert.equal(cls(app, 'drivePane', 'ext'), false);
+    assert.equal(timers.length, 0, 'không có đường dẫn thì không mở phiên kéo');
+    app.window.setTimeout = orig;
+    app.native({ type: 'drop', paths: [], position: RIGHT });
+    await sleep(30);
+    assert.equal(uploadCalls(b).length, 0);
+    assert.equal(app.document.getElementById('toast').classList.contains('hide'), true, 'không có thông báo nào');
+    // đang mở một hộp thoại
+    const pending = app.window.dialog({ title: 'Đổi tên', message: 'x' });
+    assert.ok(app.document.querySelector('.overlay'));
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(cls(app, 'drivePane', 'ext'), false, 'hộp thoại đang mở: không gợi ý');
+    app.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    await sleep(30);
+    assert.equal(uploadCalls(b).length, 0);
+    app.document.querySelector('.overlay .ghost').click();
+    assert.equal(await pending, null);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+  // app bị chặn vì phiên bản quá cũ: cầu nối không chuyển sự kiện nào
+  const bf = makeBackend({ force: true });
+  const forced = await bootDnd(bf);
+  try {
+    await until(() => forced.document.getElementById('pdBlock'), 'lớp chặn');
+    forced.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(cls(forced, 'drivePane', 'ext'), false);
+    forced.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    await sleep(40);
+    assert.equal(callsTo(bf, '/api/transfer/upload').length, 0);
+  } finally { forced.close(); }
+});
+
+test('kéo file từ ngoài: đang chuẩn bị lượt trước thì nhắc chờ chứ không nuốt im; mất sự kiện leave thì tự dọn sau 10 giây', async () => {
+  const b = makeBackend({ local: LOCAL_LIST, upload: () => new Promise((r) => setTimeout(() => r({ queued: 1, skipped: 0, folders: 0, destination: 'Drive của tôi', warnings: [] }), 350)) });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    app.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    app.native({ type: 'drop', paths: ['/Users/me/b.mp4'], position: RIGHT });          // lượt 1 chưa xong
+    assert.equal(toastText(app), 'Đang chuẩn bị lượt tải lên trước đó, hãy thả lại sau giây lát');
+    await until(() => toastText(app) === 'Đã thêm 1 file vào hàng đợi tải lên', 'lượt 1 xong');
+    assert.equal(uploadCalls(b).length, 1, 'lượt 2 không bị gửi chồng');
+    app.native({ type: 'drop', paths: ['/Users/me/b.mp4'], position: RIGHT });          // xong rồi thì thả tiếp được
+    await until(() => uploadCalls(b).length === 2, 'lượt 3');
+    await until(() => toastText(app) === 'Đã thêm 1 file vào hàng đợi tải lên' && !app.window.eval('S.uploading'), 'nhả cờ');
+
+    // Mất `leave` (cửa sổ mất focus giữa chừng…): hẹn giờ 10 giây dọn trạng thái; `over` liên tục thì không bị cắt nhầm
+    const timers = [], orig = app.window.setTimeout;
+    app.window.setTimeout = (fn, ms, ...a) => (ms === 10000 ? (timers.push(fn), timers.length) : orig.call(app.window, fn, ms, ...a));
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    assert.equal(cls(app, 'drivePane', 'ext'), true);
+    app.native({ type: 'over', position: RIGHT });
+    assert.equal(timers.length, 2, 'mỗi enter/over gia hạn lại hẹn giờ');
+    timers.at(-1)();                                                                   // hết 10 giây không có sự kiện nào
+    for (const c of ['ext', 'drop', 'no']) assert.equal(cls(app, 'drivePane', c), false, `watchdog dọn .${c}`);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test('kéo file từ ngoài: chuỗi gợi ý, thông báo và nhãn được dịch sang EN (tên thư mục Drive không bị dịch)', async () => {
+  const b = makeBackend({ local: LOCAL_LIST });
+  const app = await bootDnd(b);
+  try {
+    await ready2(app);
+    app.window.setLang('en');
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4', '/Users/me/b.mp4'], position: LEFT });
+    await until(() => dz(app).title === 'Drag here to upload' && dz(app).count === '2 items', 'gợi ý đã dịch');
+    assert.equal(dz(app).dest, 'Drive của tôi', 'tên thư mục/vị trí hiển thị nguyên văn');
+    app.native({ type: 'over', position: RIGHT });
+    await until(() => dz(app).title === 'Drop to upload', 'tiêu đề đã dịch');
+    app.native({ type: 'drop', paths: ['/Users/me/a.mp4'], position: LEFT });
+    await until(() => toastText(app) === 'Drop onto the Google Drive pane to upload', 'thông báo đã dịch');
+    app.window.setLang('zh');
+    app.native({ type: 'enter', paths: ['/Users/me/a.mp4'], position: RIGHT });
+    await until(() => dz(app).title === '松开以上传', 'bản dịch ZH');
+    app.native({ type: 'leave' });
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { await fn(); console.log(`  ✓ ${name}`); }

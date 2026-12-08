@@ -153,6 +153,14 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme') ===
         <div class="list-head" data-side="drive"><span><button type="button" class="icon-btn sel-toggle" id="selToggleDrive" data-side="drive" title="Chọn tất cả" aria-label="Chọn tất cả" disabled><svg class="i"><use href="#i-invert"/></svg></button></span><span data-sort="name">Tên</span><span data-sort="modified">Ngày sửa</span><span data-sort="size">Dung lượng</span></div>
         <div class="list" id="driveList" tabindex="0"></div>
         <div class="pane-foot"><span id="driveFootL">—</span><span id="driveFootR"></span></div>
+        <!-- Lớp phủ khi kéo file/thư mục từ File Explorer / Finder vào app: chỉ hiện (class .ext trên khung) trong lúc đang kéo; không nhận chuột -->
+        <div class="dropzone" id="driveDrop" aria-hidden="true">
+          <div class="dz-card">
+            <span class="dz-ic"><svg class="i"><use href="#i-up"/></svg></span>
+            <b class="dz-t" id="driveDropTitle"></b>
+            <span class="dz-s"><span id="driveDropCount"></span><svg class="i"><use href="#i-chev-r"/></svg><b class="name" id="driveDropDest"></b></span>
+          </div>
+        </div>
       </div>
     </div>
 

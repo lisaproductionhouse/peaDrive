@@ -6,7 +6,7 @@
 - **Tải:** Direct Chunked Streaming — mỗi file chia chunk, **worker pool** tải song song bằng `Range`, ghi qua **ring buffer** thẳng xuống `.part` bằng `pwrite` đúng offset.
 - **Quota:** dùng API chính thức bằng tài khoản của bạn; tự giảm worker khi bị rate limit; khi file báo `downloadQuotaExceeded` thì copy server-side vào Drive cá nhân, tải bản copy rồi xoá (với scope `drive.file`, bước copy chỉ chạy được khi Drive cho phép copy file nguồn; nếu bị từ chối, app báo cách tự tạo bản sao trên Drive rồi dán link bản sao).
 - **Resume:** `<tên>.part` + `<tên>.peadrive` (bitmap chunk) · khôi phục hàng đợi sau khi mở lại app.
-- **Tải lên thủ công:** chọn file/thư mục bên khung *Máy của tôi* rồi bấm **Tải lên** (hoặc kéo-thả sang khung Google Drive): app dựng lại cấu trúc thư mục trên Drive, xếp mỗi file vào **Hàng đợi** (phiên *resumable*) và bỏ qua file đã có đúng phiên bản. Xem mục [Tải lên thủ công](#tải-lên-thủ-công).
+- **Tải lên thủ công:** chọn file/thư mục bên khung *Máy của tôi* rồi bấm **Tải lên** (hoặc kéo-thả sang khung Google Drive, hoặc kéo thẳng từ File Explorer / Finder vào khung Google Drive): app dựng lại cấu trúc thư mục trên Drive, xếp mỗi file vào **Hàng đợi** (phiên *resumable*) và bỏ qua file đã có đúng phiên bản. Xem mục [Tải lên thủ công](#tải-lên-thủ-công) và [Kéo-thả](#kéo-thả).
 - **Smart Upload:** worker nền tự quét thư mục render (DaVinci, Capture One…) và tải file mới lên Drive qua phiên *resumable*; chỉ tải file đã **không bị sửa đổi ít nhất 2 phút**. Xem mục [Smart Upload](#smart-upload-tải-lên-tự-động-file-đang-render).
 
 Kiến trúc chi tiết (kèm bảng endpoint giao diện ↔ backend): [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -96,11 +96,12 @@ tools/ui-smoke         thử giao diện trong jsdom
 | **Chủ sở hữu** | Mục KHÔNG thuộc tài khoản đang đăng nhập có một chấm cam nhỏ ở góc icon; rê chuột vào icon thấy chủ sở hữu ("Tên (email)"). Mục của chính mình không có dấu nên danh sách luôn sạch. Menu sắp xếp có thêm mục tick **Chỉ mục tôi sở hữu** (mặc định tắt): bật thì chỉ còn mục của mình, nút menu có chấm báo và thanh trạng thái hiện *Đang lọc: chỉ mục tôi sở hữu*; bộ lọc giữ khi đổi thư mục / vị trí và về tắt khi mở lại app. Mục chưa rõ chủ sở hữu (vd. trong Shared Drive — Drive không báo `ownedByMe`) thì không có dấu và bị ẩn khi bật lọc. |
 | **Nút Cài đặt** | Biểu tượng bánh răng ở cuối thanh công cụ (sau nút sáng/tối) mở bảng cài đặt bất cứ lúc nào; Ctrl/⌘ + `,` vẫn dùng được. Bảng chỉ còn thiết lập cá nhân (hiệu năng tải, quota & toàn vẹn): OAuth client đã khoá cứng lúc build nên không có ô nhập API/OAuth. |
 | **Chấm trạng thái** (thanh dưới) | Thay chữ "Sẵn sàng": **xanh** = sẵn sàng, **đỏ** = chưa sẵn sàng, tooltip nêu lý do — chưa đăng nhập Google Drive, không liên lạc được với Google (mất mạng), hoặc không liên lạc được với backend. Dữ liệu thật: backend trả `ready` + `ready_reason` trong `/api/transfer/queue` (hỏi mỗi 0,5 s) và `/api/status` (mỗi 15 s); `DriveClient::reachable` dựa vào kết quả các request thật trong 10 giây gần nhất, hoặc một `HEAD` nhẹ khi đang rảnh. |
+| **Kéo-thả** | Kéo file/thư mục từ File Explorer / Finder vào khung Google Drive để tải lên; kéo hàng giữa hai khung để tải lên / tải xuống. Xem mục [Kéo-thả](#kéo-thả). |
 | **Smart Upload** | Xem mục dưới. |
 
 ## Tải lên thủ công
 
-Chọn file và/hoặc thư mục bên khung **Máy của tôi**, mở thư mục Drive đích bên khung Google Drive rồi bấm **Tải lên** (hoặc kéo-thả sang khung Drive, hoặc chuột phải → *Tải lên Google Drive*).
+Chọn file và/hoặc thư mục bên khung **Máy của tôi**, mở thư mục Drive đích bên khung Google Drive rồi bấm **Tải lên** (hoặc kéo-thả sang khung Drive, hoặc chuột phải → *Tải lên Google Drive*). Cũng có thể kéo file/thư mục **từ File Explorer / Finder** thả thẳng vào khung Drive — xem mục [Kéo-thả](#kéo-thả).
 
 - **Cấu trúc đích:** thư mục đã chọn trở thành thư mục con của thư mục Drive đang mở, giữ nguyên thư mục con (kể cả thư mục rỗng); file chọn lẻ vào thẳng thư mục đang mở. Bỏ qua file ẩn (tên bắt đầu bằng `.`), liên kết tượng trưng và file rỗng (Drive không nhận phiên 0 byte); quét tối đa 16 cấp thư mục con.
 - **Không tải trùng:** mỗi file được đối chiếu với Drive bằng cùng cơ chế chữ ký `pdSrc` như Smart Upload: đã có đúng phiên bản thì bỏ qua; file do peaDrive tải lên trước đó mà nguồn đã đổi thì ghi đè đúng file cũ; còn lại tạo mới. Khác Smart Upload: chạy **một lần**, mọi định dạng và không bắt file phải "yên" 2 phút (bạn tự chọn file đã xong).
@@ -108,6 +109,33 @@ Chọn file và/hoặc thư mục bên khung **Máy của tôi**, mở thư mụ
 - Mỗi file là một tác vụ trong **Hàng đợi** (tạm dừng / huỷ / thử lại như tải xuống). Tác vụ dở dang không được lưu qua lần mở app sau; chạy lại đúng thao tác đó thì file đã lên được bỏ qua.
 
 API: `POST /api/transfer/upload` (body `{ folder_id, paths, use_fallback? }`) → `{ queued, skipped, folders, destination, warnings }`. Nếu đích không ghi được và chưa có `use_fallback`, trả `{ needs_fallback: true, blocked_name, destination }` mà **chưa làm gì**.
+
+## Kéo-thả
+
+Mọi cách kéo-thả đều đi qua đúng luồng của nút **Tải lên** / **Tải xuống** (cùng kiểm tra, cùng hàng đợi, cùng thông báo).
+
+- **Từ File Explorer / Finder vào app:** kéo file và/hoặc thư mục từ ngoài thả vào khung **Google Drive** = tải lên thư mục Drive đang mở. Trong lúc kéo, khung Drive hiện viền nét đứt kèm *số mục* và *thư mục đích*; khi con trỏ vào khung thì viền đậm lên, thẻ chuyển sang màu nhấn (**Thả để tải lên**) — cùng kiểu viền với kéo nội bộ. Nếu Drive chưa nhận được (chưa đăng nhập, đang ở Link Mode, chưa mở thư mục Drive) khung chuyển **đỏ** và nêu lý do. Thả vào khung *Máy của tôi* hoặc vùng khác thì không tải gì và nhắc thả vào khung Drive (tránh tải nhầm dữ liệu lên đám mây). Đang mở hộp thoại thì app không nhận file; đang chuẩn bị một lượt tải lên trước đó thì nhắc chờ chứ không nuốt im.
+- **Giữa hai khung:** kéo hàng đã chọn (hoặc một hàng chưa chọn — khi đó chỉ chọn riêng hàng đó) sang khung đối diện: *Máy → Drive* = tải lên, *Drive → Máy* = tải xuống vào thư mục đang mở bên máy. Có "bóng" (tên + số mục) bám con trỏ; **Esc** huỷ; rê dưới 5 px vẫn là bấm chọn bình thường; ổ đĩa / lối tắt ở màn *Máy tính* không kéo được.
+
+**Giới hạn đã biết**
+
+- Chỉ nhận file/thư mục có **đường dẫn thật trên đĩa**. Nội dung "ảo" (file nằm trong `.zip` mở bằng Explorer, tệp đính kèm email kéo thẳng từ ứng dụng thư…) không có đường dẫn nên hệ điều hành không gửi sự kiện nào — hãy lưu ra đĩa trước.
+- Thả một **link Google Drive** kéo từ trình duyệt vào khung Drive **không còn tác dụng** (đổi lấy việc nhận được đường dẫn file; lý do kỹ thuật ở [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#kéo-thả)). Hãy dán link (Ctrl/⌘ + V) hoặc nhập vào ô Link Drive.
+- Kéo giữa hai khung dùng chuột hoặc bút; màn hình cảm ứng (vuốt là cuộn danh sách) dùng nút **Tải lên** / **Tải xuống**.
+- Windows: nếu chạy peaDrive bằng *Run as administrator* còn File Explorer chạy quyền thường thì Windows (UIPI) không cho thả giữa hai tiến trình — hãy chạy app bằng quyền thường.
+
+**Kiểm tra thủ công (trên cả Windows và macOS)** — giả lập trong `npm test` không thay được bước này vì hệ điều hành mới là bên gửi sự kiện thật:
+
+1. Kéo 1 file từ Explorer/Finder vào cửa sổ: khung Drive hiện viền nét đứt + thẻ gợi ý; rê vào khung Drive thì đổi sang **Thả để tải lên**; thả → file xuất hiện trong **Hàng đợi**.
+2. Kéo 1 thư mục có thư mục con; kéo 20+ mục cùng lúc; kéo vào rồi rê ra khỏi cửa sổ hoặc nhấn Esc → viền biến mất.
+3. Thả vào khung *Máy của tôi* / thanh công cụ → không tải gì, có nhắc thả vào khung Drive.
+4. Kéo nội bộ hai chiều, thử Esc và nhả trong cùng khung; chọn nhiều hàng rồi kéo một trong số đó.
+5. Màn hình có tỷ lệ > 100 % (Windows) hoặc Retina (macOS), và kéo cửa sổ giữa hai màn hình khác tỷ lệ: viền phải hiện đúng khung đang nằm dưới con trỏ.
+6. Windows: file có đường dẫn dài hơn 260 ký tự (cần `wry` ≥ 0.57.2, xem dưới).
+
+Nếu viền hiện sai khung (thường do toạ độ native đổi đơn vị sau khi nâng Tauri/wry): mở DevTools (`cargo tauri dev` → chuột phải → *Inspect*), chạy `localStorage.setItem('pd-drag-debug', '1')` rồi kéo file vào — một **chấm đỏ** nằm đúng điểm mà app hiểu là con trỏ và console in toạ độ (`localStorage.removeItem('pd-drag-debug')` để tắt).
+
+**Phiên bản `wry`.** `Cargo.lock` ghim `wry 0.57.0`, bản này có lỗi ở chính đường nhận file kéo vào: macOS có thể thoát đột ngột (panic) khi nguồn kéo không cung cấp `NSFilenamesPboardType` đọc được; Windows từ chối đường dẫn ≥ 260 ký tự và có thể phát `drop` rỗng sau một lần kéo bị từ chối. Đã sửa ở `0.57.1`–`0.57.4`. Chạy `cargo update -p wry` (lên `0.57.4`, nằm trong khoảng `^0.57` mà `tauri-runtime-wry 2.12` cho phép, cùng `rust-version = 1.85`) rồi commit `Cargo.lock`.
 
 ## Smart Upload (tải lên tự động file đang render)
 

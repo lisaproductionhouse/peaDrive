@@ -224,7 +224,6 @@ function renderList(side) {
     const row = document.createElement('div');
     row.className = 'row' + (st.sel.has(key) ? ' sel' : '') + (item.is_google_doc ? ' dim' : '');
     row.dataset.key = key;
-    row.draggable = !(side === 'local' && item.kind);
     let size = item.is_dir ? '—' : formatBytes(item.size);
     if (item.kind === 'drive') size = item.total ? `${formatBytes(item.free)} trống` : '—';
     if (item.kind === 'place') size = '';
@@ -243,11 +242,6 @@ function renderList(side) {
     };
     const open = row.querySelector('.open');
     if (open) open.onclick = e => { e.stopPropagation(); openItem(side, item); };
-    row.ondragstart = e => {
-      if (!st.sel.has(key)) { st.sel.clear(); st.sel.add(key); st.anchor = key; paintSelection(side); }
-      e.dataTransfer.setData('application/x-peadrive', side);
-      e.dataTransfer.effectAllowed = 'copy';
-    };
     frag.appendChild(row);
   });
   el.appendChild(frag);
@@ -323,9 +317,12 @@ function updateFooter(side) {
   }
 }
 
+// Khung Drive đang mở có nhận tải lên được không: đã đăng nhập, không ở Link Mode, và (ngoài "Drive của tôi") đã vào một thư mục. Nút Tải lên và kéo-thả dùng chung.
+function canUploadHere() { return S.connected && S.mode !== 'link' && !(S.location !== 'my' && S.drive.crumbs.length === 0); }
+
 function updateToolbar() {
   const inFolder = S.local.path && S.local.path !== '::drives';
-  const driveWritable = S.connected && S.mode !== 'link' && !(S.location !== 'my' && S.drive.crumbs.length === 0);
+  const driveWritable = canUploadHere();
   const dl = selectedItems('drive').filter(i => !i.is_google_doc && i.can_download !== false);
   const ul = selectedItems('local').filter(i => !i.kind);
   $('btnDownload').disabled = !S.connected || !dl.length || !inFolder;
@@ -635,13 +632,18 @@ function uploadSummary(r) {
 async function uploadSelected(items = selectedItems('local')) {
   items = items.filter(i => !i.kind);
   if (!items.length) return;
+  return uploadPaths(items.map(i => i.path), items.some(i => i.is_dir));
+}
+/* Lõi tải lên, chỉ cần danh sách đường dẫn tuyệt đối: dùng chung cho nút Tải lên / chuột phải, kéo nội bộ từ khung Máy của tôi
+   và file/thư mục kéo từ File Explorer / Finder thả vào khung Drive. `announce`: báo "đang chuẩn bị" (quét thư mục lớn có thể mất vài giây). */
+async function uploadPaths(paths, announce = true) {
   if (S.mode === 'link') return alertBox('Không thể tải lên ở chế độ Link', 'Chế độ Link chỉ để xem và tải xuống. Hãy chuyển về Drive của tôi để tải lên.');
   if (S.location !== 'my' && S.drive.crumbs.length === 0) return alertBox('Chưa chọn thư mục Drive', 'Hãy mở một thư mục trên Google Drive làm nơi tải lên.');
   if (S.uploading) return;               // đang chuẩn bị một lượt khác: tránh bấm đúp
   S.uploading = true;
   try {
-    if (items.some(i => i.is_dir)) toast('Đang chuẩn bị danh sách tải lên…');
-    const body = { folder_id: driveFolderID(), paths: items.map(i => i.path) };
+    if (announce) toast('Đang chuẩn bị danh sách tải lên…');
+    const body = { folder_id: driveFolderID(), paths };
     let r = await api('/api/transfer/upload', { json: body });
     if (r.needs_fallback) {
       const ok = await dialog({
@@ -1172,25 +1174,170 @@ async function mkdirDrive() {
   catch (e) { toast(e.message, true); }
 }
 
-/* ---------------- Kéo thả giữa hai khung ---------------- */
-function setupDrop(paneId, fromSide, action) {
-  const pane = $(paneId);
-  let depth = 0;
-  const ok = e => e.dataTransfer.types.includes('application/x-peadrive') || (fromSide === 'drive' && (e.dataTransfer.types.includes('text/uri-list') || e.dataTransfer.types.includes('text/plain')));
-  pane.addEventListener('dragenter', e => { if (ok(e)) { depth++; pane.classList.add('drop'); } });
-  pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; pane.classList.remove('drop'); } });
-  pane.addEventListener('dragover', e => { if (ok(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
-  pane.addEventListener('drop', e => {
-    e.preventDefault(); depth = 0; pane.classList.remove('drop');
-    const link = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split('\n')[0].trim();
-    if (e.dataTransfer.getData('application/x-peadrive') === fromSide) action();
-    else if (fromSide === 'drive' && link && DRIVE_LINK.test(link)) openLinkField(link, true);
-    else if (e.dataTransfer.files && e.dataTransfer.files.length) alertBox('Chưa hỗ trợ kéo từ File Explorer', 'Hãy mở thư mục đó trong khung "Máy của bạn" rồi chọn file và bấm Tải lên.');
-  });
+/* ---------------- Kéo thả ----------------
+   Hai luồng, đều tự dựng — KHÔNG dùng HTML5 drag & drop:
+   1) Nội bộ: kéo hàng đã chọn sang khung đối diện bằng chuột (Máy → Drive = tải lên, Drive → Máy = tải xuống).
+   2) Từ ngoài: kéo file / thư mục từ File Explorer hoặc Finder thả vào khung Drive = tải lên thư mục Drive đang mở. Đường dẫn tuyệt đối do Tauri gửi
+      (sự kiện native), bridge.js đổi thành sự kiện DOM 'peadrive:filedrag' { type, paths, x, y } (x, y đã là toạ độ CSS px).
+   Vì sao không dùng HTML5? Muốn lấy được ĐƯỜNG DẪN của file kéo từ ngoài thì cửa sổ phải bật dragDropEnabled (tauri.conf.json); khi đó Tauri/wry thay bộ
+   nhận kéo-thả của WebView nên dragenter/dragover/drop của HTML5 không bao giờ tới trang — Windows: thay IDropTarget của WebView2 (wry bỏ qua giá trị handler
+   trả về); macOS: handler của Tauri luôn trả true nên WKWebView không thấy sự kiện. Tự dựng bằng chuột còn cho hành vi y hệt nhau trên cả hai hệ điều hành.
+   Hệ quả: thả một link Google Drive kéo từ trình duyệt vào khung Drive không còn tác dụng — hãy dán link (Ctrl/⌘ + V) hoặc nhập vào ô Link Drive. */
+const DND = { drag: null, swallowClick: false, ext: { paths: [], pane: null, timer: 0 } };
+const DND_THRESHOLD = 5;   // px phải rê chuột tối thiểu mới tính là kéo; dưới ngưỡng vẫn là bấm chọn bình thường
+const IS_MAC = /Mac/i.test(navigator.platform || '') || /Macintosh|Mac OS X/i.test(navigator.userAgent || '');
+const dndPane = side => $(side === 'local' ? 'localPane' : 'drivePane');
+
+// Khung nằm dưới điểm (x, y) theo toạ độ CSS của trang: 'local' | 'drive' | null (ngoài hai khung, hoặc đang bị hộp thoại / menu che)
+function dndPaneAt(x, y) {
+  const el = document.elementFromPoint(x, y), p = el && el.closest('#localPane, #drivePane');
+  return p ? (p.id === 'localPane' ? 'local' : 'drive') : null;
 }
-setupDrop('drivePane', 'local', () => uploadSelected());
-setupDrop('localPane', 'drive', () => downloadSelected());
-// Chặn trình duyệt mở file khi thả nhầm ra ngoài hai khung
+
+/* ---- (1) Nội bộ giữa hai khung ---- */
+['local', 'drive'].forEach(side => $(side === 'local' ? 'localList' : 'driveList').addEventListener('mousedown', e => {
+  if (e.button !== 0 || DND.drag || (IS_MAC && e.ctrlKey)) return;      // Ctrl + bấm trên macOS = chuột phải
+  const row = e.target.closest && e.target.closest('.row');
+  if (!row) return;
+  const item = visible(side).find(i => keyOf(side, i) === row.dataset.key);
+  if (!item || (side === 'local' && item.kind)) return;                 // ổ đĩa / lối tắt ở màn "Máy tính" không kéo được
+  DND.drag = { side, key: row.dataset.key, x: e.clientX, y: e.clientY, on: false, ghost: null, target: null };
+}));
+
+// Rê quá ngưỡng thì mới thật sự bắt đầu kéo: kéo hàng chưa chọn → chỉ chọn hàng đó; hiện "bóng" (tên + số mục) bám con trỏ.
+function dndBegin(d) {
+  const st = S[d.side];
+  if (!st.sel.has(d.key)) { st.sel.clear(); st.sel.add(d.key); st.anchor = d.key; paintSelection(d.side); }
+  const items = selectedItems(d.side).filter(i => !i.kind);
+  if (!items.length) return dndEnd(false);
+  const g = document.createElement('div');
+  g.className = 'drag-ghost';
+  g.innerHTML = `${fileIcon(items[0])}<span class="dg-name name">${esc(items[0].name)}</span>${items.length > 1 ? `<b>${items.length}</b>` : ''}`;
+  document.body.appendChild(g);
+  d.on = true; d.ghost = g;
+  document.body.classList.add('pd-dragging');
+}
+
+// Kết thúc phiên kéo. `over` = khung dưới con trỏ lúc nhả: chỉ khung đối diện mới nhận (Máy → Drive tải lên, Drive → Máy tải xuống).
+function dndEnd(commit, over) {
+  const d = DND.drag;
+  if (!d) return;
+  DND.drag = null;
+  if (!d.on) return;                                                    // chưa vượt ngưỡng: chỉ là một cú bấm, để click xử lý như thường
+  d.ghost.remove();
+  document.body.classList.remove('pd-dragging', 'pd-can-drop');
+  ['local', 'drive'].forEach(s => dndPane(s).classList.remove('drop'));
+  DND.swallowClick = true; setTimeout(() => { DND.swallowClick = false; });   // nuốt cú click sinh ra sau khi nhả chuột (khỏi đặt lại vùng chọn)
+  if (commit && over && over !== d.side) (over === 'drive' ? uploadSelected : downloadSelected)();
+}
+
+window.addEventListener('mousemove', e => {
+  const d = DND.drag;
+  if (!d) return;
+  if (!(e.buttons & 1)) return dndEnd(false);                           // đã nhả chuột ngoài cửa sổ mà không nhận được mouseup
+  if (!d.on) {
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DND_THRESHOLD) return;
+    dndBegin(d);
+    if (!d.on) return;
+  }
+  d.ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`;
+  const over = dndPaneAt(e.clientX, e.clientY), target = over && over !== d.side ? over : null;
+  if (target !== d.target) {
+    ['local', 'drive'].forEach(s => dndPane(s).classList.toggle('drop', s === target));
+    document.body.classList.toggle('pd-can-drop', !!target);
+    d.target = target;
+  }
+});
+window.addEventListener('mouseup', e => {
+  const d = DND.drag;
+  if (d && e.button === 0) dndEnd(true, d.on ? dndPaneAt(e.clientX, e.clientY) : null);
+});
+window.addEventListener('keydown', e => { if (DND.drag && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dndEnd(false); } }, true);   // Esc huỷ kéo (không xoá vùng chọn)
+window.addEventListener('blur', () => dndEnd(false));
+window.addEventListener('click', e => { if (DND.swallowClick) { DND.swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+// Không còn kéo-thả HTML5: chặn kéo ảnh / liên kết / chữ bôi đen kẻo bắt đầu một phiên kéo của hệ điều hành (Tauri đang nhận kéo-thả native)
+document.addEventListener('dragstart', e => e.preventDefault());
+
+/* ---- (2) Từ ngoài: File Explorer / Finder → khung Drive ---- */
+// Lý do khung Drive chưa nhận được file thả vào ('' = nhận được); đúng các tiêu đề mà uploadPaths() sẽ báo nếu cứ thả.
+function dropBlock() {
+  if (!S.connected) return 'Chưa kết nối Google Drive';
+  if (S.mode === 'link') return 'Không thể tải lên ở chế độ Link';
+  if (!canUploadHere()) return 'Chưa chọn thư mục Drive';
+  return '';
+}
+const dndBlockedUI = () => !!(document.querySelector('.overlay') || document.getElementById('pdBlock'));   // đang có hộp thoại / lớp chặn: không nhận file
+const dndPaths = a => [...new Set((Array.isArray(a) ? a : []).filter(p => typeof p === 'string' && p.trim()))];
+const dndSet = (id, v) => { const el = $(id); if (el.dataset.v !== v) { el.dataset.v = v; el.textContent = v; } };   // chỉ ghi khi đổi (tránh dịch lại vô ích)
+
+/* Vẽ trạng thái của khung Drive trong lúc có file kéo từ ngoài:
+   .ext = đang có phiên kéo (hiện gợi ý đích) · .drop = con trỏ đang ở khung Drive · .no = Drive chưa nhận được (kèm lý do). */
+function dndPaintExt() {
+  const x = DND.ext, pane = $('drivePane');
+  const on = x.paths.length > 0 && !dndBlockedUI();
+  if (!on && !pane.classList.contains('ext')) return;                  // không có gì để vẽ hay dọn
+  const why = on ? dropBlock() : '', over = on && x.pane === 'drive';
+  pane.classList.toggle('ext', on);
+  pane.classList.toggle('drop', over);
+  pane.classList.toggle('no', on && !!why);
+  if (!on) return;
+  dndSet('driveDropTitle', why || (over ? 'Thả để tải lên' : 'Kéo tới khung này để tải lên'));
+  dndSet('driveDropCount', `${x.paths.length} mục`);
+  dndSet('driveDropDest', S.drive.crumbs.length ? S.drive.crumbs[S.drive.crumbs.length - 1].name : (LOCATIONS[S.location] || LOCATIONS.my));
+  const use = $('driveDrop').querySelector('use'), href = why ? '#i-warn' : '#i-up';
+  if (use.getAttribute('href') !== href) use.setAttribute('href', href);   // `over` đến dồn dập: chỉ ghi khi đổi
+}
+function dndExtReset() {
+  const x = DND.ext;
+  clearTimeout(x.timer); x.paths = []; x.pane = null;
+  dndPaintExt();
+  const dot = $('pdDragDot'); if (dot) dot.remove();
+}
+
+// Thả xong: chỉ khung Drive nhận; đi qua đúng luồng của nút Tải lên (cùng kiểm tra, hỏi quyền drive.file, hàng đợi, thông báo).
+function dndDropFromOS(paths, pane) {
+  if (pane !== 'drive') return toast('Hãy thả vào khung Google Drive để tải lên', true);
+  if (!S.connected) return alertBox('Chưa kết nối Google Drive', 'Vui lòng kết nối tài khoản Google Drive trước khi tải lên.');
+  if (S.uploading) return toast('Đang chuẩn bị lượt tải lên trước đó, hãy thả lại sau giây lát', true);
+  return uploadPaths(paths);
+}
+
+// Gỡ lỗi toạ độ: localStorage.setItem('pd-drag-debug', '1') rồi kéo file vào app — chấm đỏ nằm đúng điểm mà app hiểu là con trỏ
+// (chấm lệch so với con trỏ thật = đơn vị toạ độ native đã đổi, xem bridge.js và README → Kiểm tra kéo-thả).
+function dndDebug(d) {
+  let on = false;
+  try { on = localStorage.getItem('pd-drag-debug') === '1'; } catch (e) {}
+  if (!on || !Number.isFinite(d.x)) return;
+  console.log('[kéo-thả]', d.type, `css=(${Math.round(d.x)}, ${Math.round(d.y)})`, 'dpr=' + window.devicePixelRatio, d.paths.length ? d.paths : '');
+  let dot = $('pdDragDot');
+  if (!dot) {
+    dot = document.createElement('i'); dot.id = 'pdDragDot';
+    dot.style.cssText = 'position:fixed;z-index:3001;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#f33;pointer-events:none';
+    document.body.appendChild(dot);
+  }
+  dot.style.left = d.x + 'px'; dot.style.top = d.y + 'px';
+}
+
+function dndOnNative(d) {
+  const x = DND.ext;
+  if (!d) return;
+  if (d.type === 'leave') return dndExtReset();
+  const pane = Number.isFinite(d.x) && Number.isFinite(d.y) ? dndPaneAt(d.x, d.y) : null;
+  dndDebug(d);
+  if (d.type === 'drop') {
+    const paths = dndPaths(d.paths);
+    dndExtReset();
+    if (paths.length && !dndBlockedUI()) dndDropFromOS(paths, pane);
+    return;
+  }
+  if (d.type === 'enter') x.paths = dndPaths(d.paths);                  // `enter` mang danh sách đường dẫn; `over` thì không
+  if (!x.paths.length) return;                                          // kéo thứ không phải file (văn bản, ảnh từ trình duyệt…): bỏ qua
+  x.pane = pane;
+  dndPaintExt();
+  clearTimeout(x.timer); x.timer = setTimeout(dndExtReset, 10000);     // phòng khi mất sự kiện leave; `over` đến liên tục nên không cắt nhầm lúc đang kéo
+}
+window.addEventListener('peadrive:filedrag', e => dndOnNative(e.detail));
+// Chặn trình duyệt mở file khi thả nhầm ra ngoài hai khung (khi chạy ngoài Tauri, ví dụ xem thử trong trình duyệt thường)
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
 
@@ -1525,8 +1672,11 @@ Có thể khôi phục các mục này trong thùng rác Google Drive.|You can r
 Tạo thư mục trên Drive|Create folder in Drive|在 Drive 中新建文件夹
 Tạo|Create|创建
 Đã tạo thư mục|Folder created|已创建文件夹
-Chưa hỗ trợ kéo từ File Explorer|Dragging from File Explorer isn't supported yet|暂不支持从文件资源管理器拖入
-Hãy mở thư mục đó trong khung "Máy của bạn" rồi chọn file và bấm Tải lên.|Open that folder in the "My computer" pane, select the files and click Upload.|请在“我的电脑”窗格中打开该文件夹，选择文件后点击“上传”。
+Thả để tải lên|Drop to upload|松开以上传
+Kéo tới khung này để tải lên|Drag here to upload|拖到此窗格即可上传
+Hãy thả vào khung Google Drive để tải lên|Drop onto the Google Drive pane to upload|请拖放到 Google Drive 窗格中上传
+Vui lòng kết nối tài khoản Google Drive trước khi tải lên.|Please connect a Google Drive account before uploading.|上传前请先连接 Google Drive 账号。
+Đang chuẩn bị lượt tải lên trước đó, hãy thả lại sau giây lát|The previous upload is still being prepared — drop again in a moment|上一次上传仍在准备中，请稍后再拖入
 Link chưa đúng định dạng Google Drive|That doesn't look like a Google Drive link|链接不是有效的 Google Drive 格式
 Huỷ mọi tác vụ đang chờ và đang chạy?|Cancel all pending and running tasks?|取消所有等待中和运行中的任务？
 Không|No|否

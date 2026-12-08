@@ -170,7 +170,36 @@ Giao diện (`ui/index.html` + `style.css` + `app.js`) chỉ biết `fetch('/api
 
 1. `src-tauri/src/bridge.js` được Tauri chèn vào trang (`initialization_script`) trước script của trang; nó thay `window.fetch` cho đường dẫn `/api/*` bằng `invoke('api', { method, url, body })` và dựng lại `Response` (lỗi → HTTP 400 kèm chuỗi lỗi để UI hiện toast).
 2. Lệnh `api` (một lệnh Tauri duy nhất) chuyển vào `peadrive_core::api::Api::call` — toàn bộ định tuyến nằm trong lõi nên test được không cần cửa sổ.
-3. Cửa sổ tắt `dragDropEnabled` (nếu bật, WebView2 chặn kéo-thả HTML5 giữa hai khung) và CSP cho phép inline (trang dùng `onclick` inline).
+3. Cửa sổ **bật** `dragDropEnabled` để nhận file kéo từ File Explorer / Finder (xem mục [Kéo-thả](#kéo-thả) — kéo-thả giữa hai khung vì thế không dùng HTML5 nữa) và CSP cho phép inline (trang dùng `onclick` inline).
+
+## Kéo-thả
+
+Hai luồng, đều **không** dùng HTML5 drag & drop:
+
+```
+File Explorer / Finder ─► OS ─► wry (drop target) ─► Tauri: tauri://drag-enter | -over | -drop | -leave  (paths + position)
+   ─► bridge.js: getCurrentWebview().onDragDropEvent ─► window 'peadrive:filedrag' { type, paths, x, y }   (x, y = CSS px)
+   ─► app.js dndOnNative ─► khung Drive: gợi ý / viền / lý do chặn ─► uploadPaths(paths)  (cùng lõi với nút Tải lên)
+
+chuột (mousedown → mousemove → mouseup) ─► app.js: bóng + viền khung đích ─► uploadSelected() / downloadSelected()
+```
+
+**Vì sao tự dựng kéo-thả nội bộ.** HTML5 `DataTransfer.files` không bao giờ cho đường dẫn tuyệt đối (và đọc file lớn qua JS là không khả thi), còn backend chỉ cần danh sách đường dẫn để tự quét thư mục. Muốn có đường dẫn thì phải bật `dragDropEnabled`; khi đó (kiểm theo mã nguồn `tauri 2.12.1` / `wry 0.57`):
+
+- **Windows:** wry gỡ drop target của WebView2 và đăng ký drop target riêng lên mọi cửa sổ con; doc của `with_drag_drop_handler` ghi rõ giá trị handler trả về bị bỏ qua và HTML5 drag-drop bị vô hiệu.
+- **macOS:** Tauri luôn trả `true` từ handler nên WKWebView không nhận `draggingEntered:` / `performDragOperation:` — HTML5 drag-drop cũng không tới trang.
+
+Vì vậy kéo-thả giữa hai khung dùng chuột (ngưỡng 5 px, bóng bám con trỏ, Esc huỷ, nuốt cú `click` sinh ra sau khi nhả); cách này còn cho hành vi y hệt nhau trên hai hệ điều hành. Hệ quả duy nhất người dùng thấy: thả link Drive kéo từ trình duyệt vào app không còn tác dụng (không có đường dẫn nào để nhận, hệ điều hành chỉ gửi sự kiện có `paths` khi dữ liệu kéo là file).
+
+**Những điểm dễ sai (đã có test giữ):**
+
+- **Phải nghe qua `getCurrentWebview().onDragDropEvent`.** Tauri phát sự kiện tới đích `AnyLabel("main")`; listener toàn cục `event.listen` (đích `Any`) **không nhận được**.
+- **Toạ độ `position` khác đơn vị giữa hai hệ điều hành** (wry 0.57 → 0.58 giống nhau): Windows là pixel *vật lý* từ góc webview (`ScreenToClient`) → chia `devicePixelRatio`; macOS là điểm *logic* (`draggingLocation`, không nhân scale factor) dù Tauri đặt chung kiểu `PhysicalPosition` → giữ nguyên. Việc đổi về CSS px nằm gọn ở `bridge.js` (`cssPoint`); `app.js` chỉ thấy toạ độ CSS và hỏi `document.elementFromPoint`. Khi nâng wry/Tauri phải kiểm lại bằng cờ `pd-drag-debug` (xem README → Kéo-thả).
+- **Có sự kiện "mồ côi":** macOS phát `enter` cả khi kéo văn bản (`paths` rỗng); Windows (trước `wry 0.57.2`) có thể phát `over` / `drop` không kèm `enter`. `app.js` chỉ mở phiên kéo khi `enter` có đường dẫn, bỏ qua mọi thứ còn lại, và có hẹn giờ 10 giây dọn trạng thái phòng khi mất `leave`.
+- **Chỉ khung Drive nhận.** Thả vào chỗ khác không làm gì (chỉ nhắc) — tải lên là thao tác đưa dữ liệu lên đám mây nên không "đoán" đích. Kiểm tra "Drive nhận được không" dùng chung hàm `canUploadHere()` với nút Tải lên.
+- **Cầu nối không chuyển sự kiện khi app bị chặn vì phiên bản quá cũ** (`blockEl`), và `app.js` bỏ qua khi đang mở hộp thoại.
+
+Backend **không đổi**: `POST /api/transfer/upload { folder_id, paths }` vốn đã nhận đường dẫn tuyệt đối của file lẫn thư mục (`engine/manual.rs::scan_selection`), bỏ qua đường dẫn không đọc được kèm cảnh báo.
 
 | Endpoint UI gọi | Xử lý |
 |---|---|

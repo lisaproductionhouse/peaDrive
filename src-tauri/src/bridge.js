@@ -4,6 +4,7 @@
  *   - fetch('/api/…')  →  invoke('api', { method, url, body })  (không có HTTP server nào)
  *   - window.open(url) →  mở bằng trình duyệt mặc định của hệ điều hành
  *   - Ctrl/⌘ + ,       →  hộp thoại Cài đặt (hiệu năng tải, quota & toàn vẹn); thông số API/OAuth cố định trong mã nguồn nên không có ô nhập
+ *   - kéo file/thư mục từ File Explorer / Finder vào app  →  sự kiện DOM 'peadrive:filedrag' kèm đường dẫn tuyệt đối (xem mục "Kéo file / thư mục từ ngoài")
  */
 (() => {
   'use strict';
@@ -222,5 +223,37 @@
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); openSettings(); }
   });
+
+  /* ---------- Kéo file / thư mục từ ngoài vào (File Explorer, Finder) ----------
+   * Cửa sổ bật dragDropEnabled (tauri.conf.json) nên Tauri gửi sự kiện kéo-thả NATIVE kèm ĐƯỜNG DẪN tuyệt đối — thứ mà HTML5 DataTransfer
+   * không bao giờ cho trang (và đọc file lớn qua JS là không khả thi). Cầu nối đổi chúng thành sự kiện DOM để giao diện không phải biết Tauri/wry:
+   *     window.dispatchEvent(new CustomEvent('peadrive:filedrag', { detail: { type, paths, x, y } }))
+   *       type  : 'enter' | 'over' | 'drop' | 'leave'
+   *       paths : mảng đường dẫn tuyệt đối (chỉ `enter` và `drop` có; `over` / `leave` là mảng rỗng)
+   *       x, y  : vị trí con trỏ theo toạ độ CSS px của trang (không có ở `leave`)
+   * Đổi đơn vị ở đây vì chỉ lớp Tauri biết quirk của wry (0.57 → 0.58): `position` là pixel VẬT LÝ trên Windows (ScreenToClient) nhưng là điểm LOGIC
+   * trên macOS (draggingLocation, không nhân scale factor), dù Tauri gọi chung là PhysicalPosition. Nâng wry/Tauri thì kiểm lại (README → Kiểm tra kéo-thả).
+   * Hệ quả cần nhớ: bật handler native thì HTML5 drag-drop của trang bị chặn trên cả Windows lẫn macOS → kéo-thả giữa hai khung tự dựng bằng chuột (app.js).
+   */
+  const IS_MAC = /Mac/i.test(navigator.platform || '') || /Macintosh|Mac OS X/i.test(navigator.userAgent || '');
+  const cssPoint = (p) => { const k = IS_MAC ? 1 : (window.devicePixelRatio || 1); return { x: p.x / k, y: p.y / k }; };
+
+  function listenFileDrag() {
+    const wv = window.__TAURI__ && window.__TAURI__.webview;
+    if (!wv || typeof wv.getCurrentWebview !== 'function') return;   // chạy ngoài Tauri (trình duyệt thường): không có kéo-thả native
+    const onEvent = (ev) => {
+      const p = ev && ev.payload;
+      if (!p || blockEl) return;                                       // app đang bị chặn vì phiên bản quá cũ: không nhận file
+      const detail = { type: p.type, paths: Array.isArray(p.paths) ? p.paths : [] };
+      if (p.position && isFinite(p.position.x) && isFinite(p.position.y)) Object.assign(detail, cssPoint(p.position));
+      window.dispatchEvent(new CustomEvent('peadrive:filedrag', { detail }));
+    };
+    try {
+      // Phải nghe qua getCurrentWebview(): Tauri phát tới đích "webview main", listener toàn cục (event.listen) sẽ không nhận được.
+      Promise.resolve(wv.getCurrentWebview().onDragDropEvent(onEvent)).catch((e) => console.warn('Không đăng ký được kéo-thả native:', e));
+    } catch (e) { console.warn('Không đăng ký được kéo-thả native:', e); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', listenFileDrag); else listenFileDrag();
+
   window.peadriveSettings = openSettings;
 })();
