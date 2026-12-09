@@ -1,19 +1,14 @@
-[workspace]
-resolver = "2"
-members = ["crates/peadrive-core", "src-tauri"]
-
-[workspace.package]
-# 0.0.1 = giai đoạn đang phát triển (chưa phát hành). Khi phát hành: đổi cả `src-tauri/tauri.conf.json` (có test canh lệch).
+[package]
+name = "peadrive"
 version = "0.0.1"
-edition = "2021"
-license = "MIT"
-rust-version = "1.85"
+edition = "2024"
+description = "peaDrive - quản lý & tải lên/xuống Google Drive (UI shell, dữ liệu giả lập)"
+publish = false
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = true
+[dependencies]
+# Một dependency duy nhất: đã gồm GPUI, GPUI Base, GPUI Component và bộ icon mặc định.
+gpui-kit = "0.13"
 
-[profile.dev.package."*"]
-opt-level = 2
+[profile.dev]
+# GPUI ở opt-level 0 khá chậm khi chạy thử giao diện.
+opt-level = 1

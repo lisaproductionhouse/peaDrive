@@ -1,0 +1,150 @@
+//! Thanh header: thương hiệu, tài khoản, và các nút bố cục / ngôn ngữ / giao diện / hàng đợi / cài đặt.
+
+use gpui_kit::component::{
+    IconName, Selectable as _, Sizable as _, Theme, ThemeMode,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+};
+use gpui_kit::*;
+
+use crate::app::PeaDriveApp;
+use crate::i18n::{Key, t};
+use crate::ui::palette::Palette;
+use crate::ui::widgets::v_divider;
+
+impl PeaDriveApp {
+    pub(crate) fn render_header(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let lang = self.lang;
+        let dual = self.layout.is_dual();
+        let email = self.data.accounts[self.active_account].email.clone();
+        let task_count = self.data.tasks.len();
+
+        let brand = h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .size(px(24.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(7.))
+                    .bg(pal.brand)
+                    .text_color(hsla(0., 0., 1., 1.))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::BOLD)
+                    .child("p"),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("peaDrive"),
+            );
+
+        let account_btn = Button::new("btn-account")
+            .ghost()
+            .small()
+            .icon(IconName::CircleUser)
+            .label(email)
+            .dropdown_caret(true)
+            .tooltip(t(lang, Key::TipAccount))
+            .on_click(cx.listener(|this, _, _, cx| {
+                // Phần 3 sẽ thay bằng popup chọn / thêm / gỡ tài khoản.
+                // Tạm thời xoay vòng tài khoản để xem dữ liệu mock thay đổi.
+                this.active_account = (this.active_account + 1) % this.data.accounts.len();
+                cx.notify();
+            }));
+
+        let layout_btn = Button::new("btn-layout")
+            .ghost()
+            .small()
+            .icon(IconName::PanelRight)
+            .selected(dual)
+            .tooltip(if dual {
+                t(lang, Key::TipLayoutSingle)
+            } else {
+                t(lang, Key::TipLayoutDual)
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.layout = this.layout.toggled();
+                cx.notify();
+            }));
+
+        let lang_btn = Button::new("btn-lang")
+            .ghost()
+            .small()
+            .icon(IconName::Globe)
+            .label(lang.code())
+            .tooltip(t(lang, Key::TipLanguage))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.lang = this.lang.next();
+                this.rebuild_inputs(window, cx);
+                cx.notify();
+            }));
+
+        let theme_btn = Button::new("btn-theme")
+            .ghost()
+            .small()
+            .icon(if self.dark {
+                IconName::Sun
+            } else {
+                IconName::Moon
+            })
+            .tooltip(if self.dark {
+                t(lang, Key::TipThemeToLight)
+            } else {
+                t(lang, Key::TipThemeToDark)
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.dark = !this.dark;
+                let mode = if this.dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                };
+                Theme::change(mode, Some(window), cx);
+                cx.notify();
+            }));
+
+        let queue_btn = Button::new("btn-queue")
+            .ghost()
+            .small()
+            .icon(IconName::ArrowDown)
+            .label(format!("{} ({})", t(lang, Key::Transfers), task_count))
+            .selected(self.queue_open)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.queue_open = !this.queue_open;
+                cx.notify();
+            }));
+
+        // Phần 7: mở Modal Cài đặt (Ctrl+,).
+        let settings_btn = Button::new("btn-settings")
+            .ghost()
+            .small()
+            .icon(IconName::Settings)
+            .tooltip(t(lang, Key::TipSettings));
+
+        h_flex()
+            .h(px(48.))
+            .w_full()
+            .flex_none()
+            .px_3()
+            .gap_2()
+            .items_center()
+            .bg(pal.sidebar)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(brand)
+            .child(v_divider(pal))
+            .child(account_btn)
+            .child(div().flex_1())
+            .child(layout_btn)
+            .child(lang_btn)
+            .child(theme_btn)
+            .child(queue_btn)
+            .child(settings_btn)
+            .into_any_element()
+    }
+}
