@@ -1518,6 +1518,34 @@ test('kéo file từ ngoài: chuỗi gợi ý, thông báo và nhãn được d�
   } finally { app.close(); }
 });
 
+test('cờ gỡ lỗi pd-drag-debug: mặc định tắt; bật thì hiện chấm đỏ đúng điểm con trỏ (CSS px) và gỡ khi leave/drop; localStorage lỗi thì bỏ qua êm', async () => {
+  const app = await bootDnd(makeBackend({ local: LOCAL_LIST }), { platform: 'Win32', dpr: 2 });
+  try {
+    await ready2(app);
+    const dot = () => app.document.getElementById('pdDragDot');
+    app.native({ type: 'enter', paths: ['/a'], position: { x: 1600, y: 400 } });
+    assert.equal(dot(), null, 'mặc định không có chấm');
+    app.native({ type: 'leave' });
+    app.window.localStorage.setItem('pd-drag-debug', '1');
+    app.native({ type: 'enter', paths: ['/a'], position: { x: 1600, y: 400 } });        // Windows DPR 2: vật lý 1600×400 = CSS 800×200
+    assert.ok(dot()); assert.equal(dot().style.left, '800px'); assert.equal(dot().style.top, '200px');
+    app.native({ type: 'over', position: { x: 1000, y: 300 } });
+    assert.equal(dot().style.left, '500px'); assert.equal(dot().style.top, '150px');
+    app.native({ type: 'leave' });
+    assert.equal(dot(), null, 'leave gỡ chấm');
+    app.native({ type: 'enter', paths: ['/a'], position: { x: 1600, y: 400 } });
+    app.native({ type: 'drop', paths: ['/a'], position: { x: 1600, y: 400 } });
+    assert.equal(dot(), null, 'drop gỡ chấm');
+    // localStorage không dùng được (bị chặn): không văng lỗi, coi như tắt
+    Object.defineProperty(app.window, 'localStorage', { get() { throw new Error('SecurityError'); }, configurable: true });
+    app.native({ type: 'enter', paths: ['/a'], position: { x: 1600, y: 400 } });
+    assert.equal(dot(), null);
+    app.native({ type: 'leave' });
+    await sleep(40);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try { await fn(); console.log(`  ✓ ${name}`); }

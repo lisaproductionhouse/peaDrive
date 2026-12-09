@@ -135,7 +135,7 @@ Mọi cách kéo-thả đều đi qua đúng luồng của nút **Tải lên** /
 
 Nếu viền hiện sai khung (thường do toạ độ native đổi đơn vị sau khi nâng Tauri/wry): mở DevTools (`cargo tauri dev` → chuột phải → *Inspect*), chạy `localStorage.setItem('pd-drag-debug', '1')` rồi kéo file vào — một **chấm đỏ** nằm đúng điểm mà app hiểu là con trỏ và console in toạ độ (`localStorage.removeItem('pd-drag-debug')` để tắt).
 
-**Phiên bản `wry`.** `Cargo.lock` ghim `wry 0.57.0`, bản này có lỗi ở chính đường nhận file kéo vào: macOS có thể thoát đột ngột (panic) khi nguồn kéo không cung cấp `NSFilenamesPboardType` đọc được; Windows từ chối đường dẫn ≥ 260 ký tự và có thể phát `drop` rỗng sau một lần kéo bị từ chối. Đã sửa ở `0.57.1`–`0.57.4`. Chạy `cargo update -p wry` (lên `0.57.4`, nằm trong khoảng `^0.57` mà `tauri-runtime-wry 2.12` cho phép, cùng `rust-version = 1.85`) rồi commit `Cargo.lock`.
+**Phiên bản `wry`.** `Cargo.lock` ghim `wry 0.57.4` (trước là `0.57.0`) và **không nên hạ xuống dưới `0.57.2`**: bản `0.57.0` có lỗi ở chính đường nhận file kéo vào — macOS có thể thoát đột ngột (panic) khi nguồn kéo không cung cấp `NSFilenamesPboardType` đọc được (sửa ở `0.57.1`); Windows từ chối đường dẫn ≥ 260 ký tự và có thể phát `drop` rỗng sau một lần kéo bị từ chối (sửa ở `0.57.2`); `0.57.4` thôi rò rỉ drop target khi đóng webview. Các bản `0.57.1`–`0.57.4` chỉ sửa lỗi (kèm vài bổ sung riêng cho Android), không đổi API desktop; `tauri-runtime-wry 2.12` vẫn dùng được (`^0.57`) và `rust-version` vẫn là 1.85. `Cargo.lock` thêm 16 mục (`dom_query 0.30` và cây phụ thuộc của nó) nhưng đó là phụ thuộc **chỉ dành cho Android** của `wry` — không được biên dịch vào bản Windows/macOS.
 
 ## Smart Upload (tải lên tự động file đang render)
 

@@ -1,6 +1,6 @@
 /target
 /src-tauri/gen
-/tmp
+/temp
 *.part
 *.peadrive
 .DS_Store
