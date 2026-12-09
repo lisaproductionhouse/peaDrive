@@ -23,7 +23,8 @@ src/
 │   └── mock.rs      MockData — chỗ duy nhất cần thay khi nối Drive thật
 └── ui/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
-    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, ...
+    ├── icons.rs     icon dùng trong app (một chỗ để đổi; cần AllAssets cho icon Lucide)
+    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, ...
     ├── header.rs    thanh trên: thương hiệu, tài khoản, bố cục, ngôn ngữ, theme, hàng đợi, cài đặt
     ├── nav.rs       cột trái: 5 khu vực Drive
     ├── drive_pane.rs   pane Google Drive
@@ -32,6 +33,15 @@ src/
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
     └── status_bar.rs   thanh trạng thái đáy
 ```
+
+## Nhật ký thay đổi
+
+**v2 (chỉnh theo ảnh chụp build thật)**
+- Chế độ 2 cột: nút thao tác chỉ còn icon + tooltip, mỗi pane tự cắt phần tràn (không còn đè sang pane bên cạnh).
+- Mỗi pane tách 2 dòng: Back + breadcrumb + số mục / thao tác + ô tìm kiếm (breadcrumb có cả bề ngang).
+- Đăng ký `AllAssets` để dùng icon Lucide đúng nghĩa (thùng rác, đổi tên, tải lên/xuống, chia sẻ link, ổ đĩa...).
+- Status bar: cụm tốc độ cố định bề rộng, mũi tên nằm sát số.
+- Cửa sổ tối thiểu 1100×640 để chế độ 2 cột luôn đủ chỗ.
 
 ## Lộ trình
 

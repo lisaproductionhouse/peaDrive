@@ -1,4 +1,7 @@
-//! Pane Google Drive: thanh đường dẫn + tìm kiếm, thanh thao tác, tiêu đề cột và danh sách tệp.
+//! Pane Google Drive: dòng đường dẫn, thanh thao tác (kèm tìm kiếm), tiêu đề cột và danh sách tệp.
+//!
+//! Bố cục hai dòng để breadcrumb luôn có cả bề ngang: dòng 1 = Back + breadcrumb + số mục,
+//! dòng 2 = thao tác + ô tìm kiếm. Ở chế độ 2 cột các nút thao tác chỉ còn icon (nhãn là tooltip).
 
 use gpui_kit::component::{
     Disableable as _, Icon, IconName, Sizable as _,
@@ -15,19 +18,23 @@ use crate::data::{DriveItem, Owner};
 use crate::format::format_size;
 use crate::i18n::{Key, t, tf};
 use crate::state::DriveArea;
+use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{breadcrumb, check_box, empty_state, file_badge, pane_title, v_divider};
+use crate::ui::widgets::{
+    action_button, breadcrumb, check_box, empty_state, file_badge, pane_title, v_divider,
+};
 
 impl PeaDriveApp {
     pub(crate) fn render_drive_pane(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let rows = self.visible_drive_items(cx);
 
-        let mut pane = v_flex().flex_1().min_w_0().h_full();
+        // overflow_hidden: nội dung không bao giờ tràn sang pane bên cạnh.
+        let mut pane = v_flex().flex_1().min_w_0().h_full().overflow_hidden();
         if self.layout.is_dual() {
             pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue));
         }
-        pane.child(self.drive_top_bar(pal))
+        pane.child(self.drive_path_bar(pal, &rows))
             .child(self.drive_action_bar(pal, &rows))
             .child(self.drive_column_header(pal, &rows, cx))
             .child(self.drive_list(pal, &rows, cx))
@@ -45,10 +52,19 @@ impl PeaDriveApp {
         }
     }
 
-    /// Nút Quay lại + breadcrumb + ô tìm kiếm.
-    fn drive_top_bar(&self, pal: Palette) -> AnyElement {
+    /// Dòng 1: nút Quay lại + breadcrumb + số mục / số mục đã chọn.
+    fn drive_path_bar(&self, pal: Palette, rows: &[DriveItem]) -> AnyElement {
         let lang = self.lang;
         let can_back = self.area == DriveArea::MyDrive && !self.data.drive_path.is_empty();
+        let selected_count = rows
+            .iter()
+            .filter(|r| self.drive_selected.contains(&r.id))
+            .count();
+        let status_text = if selected_count > 0 {
+            tf(lang, Key::SelectedCount, &selected_count.to_string())
+        } else {
+            tf(lang, Key::ItemsCount, &rows.len().to_string())
+        };
 
         h_flex()
             .h(px(44.))
@@ -57,6 +73,7 @@ impl PeaDriveApp {
             .px_3()
             .gap_2()
             .items_center()
+            .overflow_hidden()
             .border_b_1()
             .border_color(pal.border)
             .child(
@@ -70,19 +87,20 @@ impl PeaDriveApp {
             )
             .child(breadcrumb(pal, self.drive_crumbs()))
             .child(
-                div().w(px(220.)).flex_none().child(
-                    Input::new(&self.drive_search)
-                        .small()
-                        .cleanable(true)
-                        .prefix(Icon::new(IconName::Search).small()),
-                ),
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(pal.muted_fg)
+                    .child(status_text),
             )
             .into_any_element()
     }
 
-    /// Thao tác trên mục đã chọn. Mục chỉ-xem => các thao tác sửa / xóa / chia sẻ bị làm mờ.
+    /// Dòng 2: thao tác trên mục đã chọn + ô tìm kiếm.
+    /// Mục chỉ-xem => các thao tác sửa / xóa / chia sẻ bị làm mờ.
     fn drive_action_bar(&self, pal: Palette, rows: &[DriveItem]) -> AnyElement {
         let lang = self.lang;
+        let compact = self.layout.is_dual();
         let selected: Vec<&DriveItem> = rows
             .iter()
             .filter(|r| self.drive_selected.contains(&r.id))
@@ -92,12 +110,7 @@ impl PeaDriveApp {
         // Phần 3: thêm `&& !link_mode` để khóa khi đang ở chế độ Link Drive.
         let editable_area = self.area == DriveArea::MyDrive;
         let in_trash = self.area == DriveArea::Trash;
-
-        let status_text = if has_selection {
-            tf(lang, Key::SelectedCount, &selected.len().to_string())
-        } else {
-            tf(lang, Key::ItemsCount, &rows.len().to_string())
-        };
+        let search_width = if compact { 150. } else { 220. };
 
         h_flex()
             .h(px(40.))
@@ -106,63 +119,60 @@ impl PeaDriveApp {
             .px_3()
             .gap_1()
             .items_center()
+            .overflow_hidden()
             .border_b_1()
             .border_color(pal.border)
-            .child(
-                Button::new("drive-new")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Plus)
-                    .label(t(lang, Key::NewFolder))
-                    .disabled(!editable_area),
-            )
-            .child(
-                Button::new("drive-upload")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ArrowUp)
-                    .label(t(lang, Key::Upload))
-                    .disabled(!editable_area),
-            )
+            .child(action_button(
+                "drive-new",
+                icons::new_folder(),
+                t(lang, Key::NewFolder),
+                compact,
+                !editable_area,
+            ))
+            .child(action_button(
+                "drive-upload",
+                icons::upload(),
+                t(lang, Key::Upload),
+                compact,
+                !editable_area,
+            ))
             .child(v_divider(pal))
-            .child(
-                Button::new("drive-download")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ArrowDown)
-                    .label(t(lang, Key::Download))
-                    .disabled(!has_selection),
-            )
-            .child(
-                Button::new("drive-share")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ExternalLink)
-                    .label(t(lang, Key::Share))
-                    .disabled(!can_modify || in_trash),
-            )
-            .child(
-                Button::new("drive-rename")
-                    .ghost()
-                    .small()
-                    .label(t(lang, Key::Rename))
-                    .disabled(!(can_modify && selected.len() == 1) || in_trash),
-            )
-            .child(
-                Button::new("drive-trash")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Delete)
-                    .label(t(lang, Key::MoveToTrash))
-                    .disabled(!can_modify || in_trash),
-            )
+            .child(action_button(
+                "drive-download",
+                icons::download(),
+                t(lang, Key::Download),
+                compact,
+                !has_selection,
+            ))
+            .child(action_button(
+                "drive-share",
+                icons::share_link(),
+                t(lang, Key::Share),
+                compact,
+                !can_modify || in_trash,
+            ))
+            .child(action_button(
+                "drive-rename",
+                icons::rename(),
+                t(lang, Key::Rename),
+                compact,
+                !(can_modify && selected.len() == 1) || in_trash,
+            ))
+            .child(action_button(
+                "drive-trash",
+                icons::trash(),
+                t(lang, Key::MoveToTrash),
+                compact,
+                !can_modify || in_trash,
+            ))
             .child(div().flex_1())
             .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(pal.muted_fg)
-                    .child(status_text),
+                div().w(px(search_width)).flex_none().child(
+                    Input::new(&self.drive_search)
+                        .small()
+                        .cleanable(true)
+                        .prefix(Icon::new(IconName::Search).small()),
+                ),
             )
             .into_any_element()
     }

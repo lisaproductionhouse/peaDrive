@@ -1,7 +1,5 @@
 //! Các enum trạng thái giao diện (không chứa dữ liệu Drive).
 
-use gpui_kit::component::IconName;
-
 use crate::i18n::Key;
 
 /// Bố cục làm việc: 1 cột (mặc định) hoặc 2 cột (Drive + Máy tính).
@@ -52,16 +50,6 @@ impl DriveArea {
             DriveArea::Starred => Key::NavStarred,
             DriveArea::Trash => Key::NavTrash,
             DriveArea::Storage => Key::NavStorage,
-        }
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            DriveArea::MyDrive => IconName::Folder,
-            DriveArea::SharedWithMe => IconName::CircleUser,
-            DriveArea::Starred => IconName::Star,
-            DriveArea::Trash => IconName::Delete,
-            DriveArea::Storage => IconName::Inbox,
         }
     }
 }

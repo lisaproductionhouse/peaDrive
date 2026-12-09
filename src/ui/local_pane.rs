@@ -1,7 +1,7 @@
 //! Pane "Máy tính" (chỉ hiện ở chế độ 2 cột): duyệt tệp cục bộ + lối tắt danh sách ổ đĩa.
 
 use gpui_kit::component::{
-    Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -11,9 +11,10 @@ use crate::app::PeaDriveApp;
 use crate::data::LocalEntry;
 use crate::format::format_size;
 use crate::i18n::{Key, free_of, t, tf};
+use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{
-    breadcrumb, check_box, empty_state, file_badge, pane_title, progress_bar, v_divider,
+    action_button, breadcrumb, check_box, empty_state, file_badge, pane_title, progress_bar,
 };
 
 impl PeaDriveApp {
@@ -29,6 +30,7 @@ impl PeaDriveApp {
             .flex_1()
             .min_w_0()
             .h_full()
+            .overflow_hidden()
             .child(pane_title(pal, t(lang, Key::PaneComputer), pal.green))
             .child(self.local_top_bar(pal, cx))
             .child(self.local_action_bar(pal))
@@ -36,7 +38,7 @@ impl PeaDriveApp {
             .into_any_element()
     }
 
-    /// Nút "Ổ đĩa" (lối tắt về danh sách ổ đĩa) + breadcrumb thư mục hiện tại.
+    /// Dòng 1: nút "Ổ đĩa" (lối tắt về danh sách ổ đĩa) + breadcrumb + số mục.
     fn local_top_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let crumbs = if self.local_show_drives {
@@ -44,42 +46,13 @@ impl PeaDriveApp {
         } else {
             self.data.local_path.clone()
         };
-
-        h_flex()
-            .h(px(44.))
-            .w_full()
-            .flex_none()
-            .px_3()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(pal.border)
-            .child(
-                Button::new("local-drives")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Inbox)
-                    .label(t(lang, Key::Drives))
-                    .selected(self.local_show_drives)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.local_show_drives = !this.local_show_drives;
-                        cx.notify();
-                    })),
-            )
-            .child(breadcrumb(pal, crumbs))
-            .into_any_element()
-    }
-
-    fn local_action_bar(&self, pal: Palette) -> AnyElement {
-        let lang = self.lang;
-        let has_selection = !self.local_selected.is_empty();
         let status_text = if self.local_show_drives {
             tf(
                 lang,
                 Key::ItemsCount,
                 &self.data.local_volumes.len().to_string(),
             )
-        } else if has_selection {
+        } else if !self.local_selected.is_empty() {
             tf(
                 lang,
                 Key::SelectedCount,
@@ -94,32 +67,28 @@ impl PeaDriveApp {
         };
 
         h_flex()
-            .h(px(40.))
+            .h(px(44.))
             .w_full()
             .flex_none()
             .px_3()
-            .gap_1()
+            .gap_2()
             .items_center()
+            .overflow_hidden()
             .border_b_1()
             .border_color(pal.border)
             .child(
-                Button::new("local-new")
+                Button::new("local-drives")
                     .ghost()
                     .small()
-                    .icon(IconName::Plus)
-                    .label(t(lang, Key::NewFolder))
-                    .disabled(self.local_show_drives),
+                    .icon(icons::drives())
+                    .label(t(lang, Key::Drives))
+                    .selected(self.local_show_drives)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.local_show_drives = !this.local_show_drives;
+                        cx.notify();
+                    })),
             )
-            .child(v_divider(pal))
-            .child(
-                Button::new("local-upload")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ArrowUp)
-                    .label(t(lang, Key::UploadToDrive))
-                    .disabled(!has_selection || self.local_show_drives),
-            )
-            .child(div().flex_1())
+            .child(breadcrumb(pal, crumbs))
             .child(
                 div()
                     .flex_none()
@@ -127,6 +96,38 @@ impl PeaDriveApp {
                     .text_color(pal.muted_fg)
                     .child(status_text),
             )
+            .into_any_element()
+    }
+
+    /// Dòng 2: thao tác. Pane này chỉ tồn tại ở chế độ 2 cột nên luôn dùng nút gọn (icon + tooltip).
+    fn local_action_bar(&self, pal: Palette) -> AnyElement {
+        let lang = self.lang;
+        let has_selection = !self.local_selected.is_empty();
+
+        h_flex()
+            .h(px(40.))
+            .w_full()
+            .flex_none()
+            .px_3()
+            .gap_1()
+            .items_center()
+            .overflow_hidden()
+            .border_b_1()
+            .border_color(pal.border)
+            .child(action_button(
+                "local-new",
+                icons::new_folder(),
+                t(lang, Key::NewFolder),
+                true,
+                self.local_show_drives,
+            ))
+            .child(action_button(
+                "local-upload",
+                icons::upload(),
+                t(lang, Key::UploadToDrive),
+                true,
+                !has_selection || self.local_show_drives,
+            ))
             .into_any_element()
     }
 
@@ -178,7 +179,7 @@ impl PeaDriveApp {
                         .justify_center()
                         .rounded(px(8.))
                         .bg(pal.accent)
-                        .child(Icon::new(IconName::Inbox)),
+                        .child(icons::drives()),
                 )
                 .child(
                     v_flex()

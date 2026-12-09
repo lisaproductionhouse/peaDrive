@@ -1,5 +1,6 @@
 //! Giao diện. Mỗi file là một vùng màn hình, viết dưới dạng `impl PeaDriveApp`.
 
+pub mod icons;
 pub mod palette;
 pub mod widgets;
 

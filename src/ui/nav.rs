@@ -6,7 +6,18 @@ use gpui_kit::*;
 use crate::app::PeaDriveApp;
 use crate::i18n::{Key, t};
 use crate::state::DriveArea;
+use crate::ui::icons;
 use crate::ui::palette::Palette;
+
+fn area_icon(area: DriveArea) -> Icon {
+    match area {
+        DriveArea::MyDrive => icons::my_drive(),
+        DriveArea::SharedWithMe => icons::shared(),
+        DriveArea::Starred => icons::starred(),
+        DriveArea::Trash => icons::trash(),
+        DriveArea::Storage => icons::storage(),
+    }
+}
 
 impl PeaDriveApp {
     pub(crate) fn render_nav(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -36,7 +47,7 @@ impl PeaDriveApp {
             }
 
             let item = item
-                .child(Icon::new(area.icon()).small())
+                .child(area_icon(area).small())
                 .child(t(lang, area.label_key()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_area(area);

@@ -50,25 +50,28 @@ impl PeaDriveApp {
             t(lang, Key::Idle).to_string()
         };
 
-        // Bấm vào vùng tốc độ để đóng / mở hàng đợi.
+        // Mỗi cụm tốc độ nằm trong ô cố định bề rộng (chữ canh trái) nên số nhảy không làm xô layout.
+        // Bấm vào vùng này để đóng / mở hàng đợi.
         let transfers = h_flex()
             .id("status-transfers")
             .gap_2()
             .items_center()
             .cursor_pointer()
-            .child(Icon::new(IconName::ArrowDown).xsmall())
             .child(
                 h_flex()
-                    .w(px(76.))
-                    .justify_end()
-                    .child(format_speed(down, lang)),
+                    .w(px(96.))
+                    .gap_1p5()
+                    .items_center()
+                    .child(Icon::new(IconName::ArrowDown).xsmall())
+                    .child(div().child(format_speed(down, lang))),
             )
-            .child(Icon::new(IconName::ArrowUp).xsmall())
             .child(
                 h_flex()
-                    .w(px(76.))
-                    .justify_end()
-                    .child(format_speed(up, lang)),
+                    .w(px(96.))
+                    .gap_1p5()
+                    .items_center()
+                    .child(Icon::new(IconName::ArrowUp).xsmall())
+                    .child(div().child(format_speed(up, lang))),
             )
             .child(div().child(activity_text))
             .on_click(cx.listener(|this, _, _, cx| {

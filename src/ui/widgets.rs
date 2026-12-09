@@ -1,6 +1,10 @@
 //! Widget nhỏ dùng chung.
 
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex};
+use gpui_kit::component::{
+    Disableable as _, Icon, IconName, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+};
 use gpui_kit::*;
 
 use crate::data::ItemKind;
@@ -167,4 +171,21 @@ pub fn pane_title(pal: Palette, text: &'static str, dot: Hsla) -> Div {
                 .text_color(pal.muted_fg)
                 .child(text),
         )
+}
+
+/// Nút thao tác của thanh công cụ: có nhãn khi đủ chỗ; `compact` (chế độ 2 cột) chỉ còn
+/// icon, nhãn chuyển thành tooltip.
+pub fn action_button(
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    compact: bool,
+    disabled: bool,
+) -> Button {
+    let button = Button::new(id).ghost().small().icon(icon).disabled(disabled);
+    if compact {
+        button.tooltip(label)
+    } else {
+        button.label(label)
+    }
 }

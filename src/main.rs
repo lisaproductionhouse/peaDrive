@@ -20,8 +20,8 @@ use crate::app::PeaDriveApp;
 
 fn main() {
     gpui_kit::application()
-        // Bộ icon mặc định của GPUI Kit (Lucide, 101 icon dùng cho component).
-        .with_assets(gpui_kit::assets::Assets)
+        // Toàn bộ catalog Lucide (1.830 icon, ~+1 MiB). Phần 8 có thể thu nhỏ bằng `icon_assets!`.
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
             // Bắt buộc gọi trước khi dùng bất kỳ component nào.
             gpui_kit::init(cx);
@@ -31,7 +31,7 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(960.), px(600.))),
+                window_min_size: Some(size(px(1100.), px(640.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("peaDrive".into()),
                     ..Default::default()
