@@ -49,9 +49,8 @@ impl PeaDriveApp {
             let item = item
                 .child(area_icon(area).small())
                 .child(t(lang, area.label_key()))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_area(area);
-                    cx.notify();
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.set_area(area, window, cx);
                 }));
             items = items.child(item);
         }

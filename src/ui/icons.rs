@@ -18,7 +18,7 @@ pub fn starred() -> Icon {
     Icon::new(IconName::Star)
 }
 pub fn trash() -> Icon {
-    Icon::new(Lucide::Trash2)
+    Icon::new(Lucide::Trash)
 }
 pub fn storage() -> Icon {
     Icon::new(Lucide::Cloud)
@@ -44,4 +44,24 @@ pub fn rename() -> Icon {
 // Máy tính
 pub fn drives() -> Icon {
     Icon::new(Lucide::HardDrive)
+}
+
+// Thùng rác / lọc / chọn nhanh
+pub fn restore() -> Icon {
+    Icon::new(Lucide::RotateCcw)
+}
+pub fn delete_forever() -> Icon {
+    Icon::new(IconName::CircleX)
+}
+pub fn owned_only() -> Icon {
+    Icon::new(IconName::CircleUser)
+}
+pub fn invert() -> Icon {
+    Icon::new(IconName::Replace)
+}
+pub fn import_list() -> Icon {
+    Icon::new(IconName::File)
+}
+pub fn copy() -> Icon {
+    Icon::new(IconName::Copy)
 }

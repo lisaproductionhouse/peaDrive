@@ -97,8 +97,44 @@ pub enum Key {
     OwnedBy,
     ViewOnly,
     EmptyFolder,
+    NoResults,
     SelectedCount,
     ItemsCount,
+    // Công cụ danh sách
+    OwnedOnly,
+    InvertSelection,
+    ImportList,
+    Restore,
+    DeleteForever,
+    // Hộp thoại
+    Create,
+    Save,
+    Cancel,
+    Close,
+    Apply,
+    CopyLink,
+    PickTxt,
+    DefaultFolderName,
+    ShareHint,
+    ConfirmTrashTitle,
+    ConfirmTrashDesc,
+    ConfirmDeleteTitle,
+    ConfirmDeleteDesc,
+    ImportTitle,
+    ImportDesc,
+    ImportPlaceholder,
+    // Thông báo / lỗi
+    ToastQueued,
+    ToastFolderCreated,
+    ToastRenamed,
+    ToastTrashed,
+    ToastRestored,
+    ToastDeleted,
+    ToastLinkCopied,
+    ToastImportEmpty,
+    ErrEmptyName,
+    ErrNameExists,
+    ErrInvalidName,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -183,8 +219,123 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::OwnedBy => ["Owned by {}", "Thuộc sở hữu của {}", "所有者：{}"],
         Key::ViewOnly => ["View only", "Chỉ có quyền xem", "仅查看"],
         Key::EmptyFolder => ["This folder is empty", "Thư mục trống", "此文件夹为空"],
+        Key::NoResults => [
+            "No matching items",
+            "Không có mục phù hợp",
+            "没有匹配的项目",
+        ],
         Key::SelectedCount => ["{} selected", "Đã chọn {}", "已选择 {} 项"],
         Key::ItemsCount => ["{} items", "{} mục", "{} 项"],
+
+        // ── Công cụ danh sách ────────────────────────────────────────
+        Key::OwnedOnly => ["Owned by me", "Chỉ mục tôi sở hữu", "仅我拥有的"],
+        Key::InvertSelection => ["Invert selection", "Đảo vùng chọn", "反选"],
+        Key::ImportList => [
+            "Select from .txt list",
+            "Chọn theo danh sách .txt",
+            "按 .txt 列表选择",
+        ],
+        Key::Restore => ["Restore", "Khôi phục", "还原"],
+        Key::DeleteForever => ["Delete permanently", "Xóa vĩnh viễn", "永久删除"],
+
+        // ── Hộp thoại ────────────────────────────────────────────────
+        Key::Create => ["Create", "Tạo", "创建"],
+        Key::Save => ["Save", "Lưu", "保存"],
+        Key::Cancel => ["Cancel", "Hủy", "取消"],
+        Key::Close => ["Close", "Đóng", "关闭"],
+        Key::Apply => ["Apply", "Áp dụng", "应用"],
+        Key::CopyLink => ["Copy link", "Sao chép link", "复制链接"],
+        Key::PickTxt => ["Choose .txt file…", "Chọn tệp .txt…", "选择 .txt 文件…"],
+        Key::DefaultFolderName => [
+            "Untitled folder",
+            "Thư mục chưa đặt tên",
+            "未命名文件夹",
+        ],
+        Key::ShareHint => [
+            "Anyone with the link can view.",
+            "Bất kỳ ai có link đều có thể xem.",
+            "任何拥有链接的人都可以查看。",
+        ],
+        Key::ConfirmTrashTitle => [
+            "Move {} to trash?",
+            "Chuyển {} vào thùng rác?",
+            "将 {} 移到回收站？",
+        ],
+        Key::ConfirmTrashDesc => [
+            "You can restore them from the Trash later.",
+            "Bạn có thể khôi phục lại từ Thùng rác.",
+            "之后可以从回收站还原。",
+        ],
+        Key::ConfirmDeleteTitle => [
+            "Permanently delete {}?",
+            "Xóa vĩnh viễn {}?",
+            "永久删除 {}？",
+        ],
+        Key::ConfirmDeleteDesc => [
+            "This action cannot be undone.",
+            "Hành động này không thể hoàn tác.",
+            "此操作无法撤销。",
+        ],
+        Key::ImportTitle => [
+            "Select by name list",
+            "Chọn theo danh sách tên",
+            "按名称列表选择",
+        ],
+        Key::ImportDesc => [
+            "One file name per line. Items with a matching name in the current folder will be selected.",
+            "Mỗi dòng một tên tệp. Các mục trùng tên trong thư mục hiện tại sẽ được tick chọn.",
+            "每行一个文件名，当前文件夹中同名的项目将被勾选。",
+        ],
+        Key::ImportPlaceholder => [
+            "DJI_0193.MOV\nIMG_9081.CR3\n…",
+            "DJI_0193.MOV\nIMG_9081.CR3\n…",
+            "DJI_0193.MOV\nIMG_9081.CR3\n…",
+        ],
+
+        // ── Thông báo / lỗi ──────────────────────────────────────────
+        Key::ToastQueued => [
+            "Added {} to the transfer queue",
+            "Đã thêm {} vào hàng đợi",
+            "已将 {} 加入传输队列",
+        ],
+        Key::ToastFolderCreated => [
+            "Folder “{}” created",
+            "Đã tạo thư mục “{}”",
+            "已创建文件夹“{}”",
+        ],
+        Key::ToastRenamed => ["Renamed to “{}”", "Đã đổi tên thành “{}”", "已重命名为“{}”"],
+        Key::ToastTrashed => [
+            "Moved {} to trash",
+            "Đã chuyển {} vào thùng rác",
+            "已将 {} 移到回收站",
+        ],
+        Key::ToastRestored => ["Restored {}", "Đã khôi phục {}", "已还原 {}"],
+        Key::ToastDeleted => [
+            "Permanently deleted {}",
+            "Đã xóa vĩnh viễn {}",
+            "已永久删除 {}",
+        ],
+        Key::ToastLinkCopied => [
+            "Link copied to clipboard",
+            "Đã sao chép link vào bộ nhớ tạm",
+            "链接已复制到剪贴板",
+        ],
+        Key::ToastImportEmpty => ["The list is empty", "Danh sách đang trống", "列表为空"],
+        Key::ErrEmptyName => [
+            "Name cannot be empty",
+            "Tên không được để trống",
+            "名称不能为空",
+        ],
+        Key::ErrNameExists => [
+            "An item with this name already exists here",
+            "Tên này đã tồn tại trong thư mục",
+            "此文件夹中已存在同名项目",
+        ],
+        Key::ErrInvalidName => [
+            "Name cannot contain \\ / : * ? \" < > |",
+            "Tên không được chứa \\ / : * ? \" < > |",
+            "名称不能包含 \\ / : * ? \" < > |",
+        ],
     };
     row[lang.index()]
 }
@@ -201,4 +352,33 @@ pub fn free_of(lang: Lang, free: &str, total: &str) -> String {
         Lang::Vi => format!("{free} trống / {total}"),
         Lang::Zh => format!("可用 {free} / 共 {total}"),
     }
+}
+
+/// "1 item" / "3 items" (EN có số ít), VI/ZH không phân biệt số ít - số nhiều.
+pub fn items(lang: Lang, n: usize) -> String {
+    if lang == Lang::En && n == 1 {
+        "1 item".to_string()
+    } else {
+        tf(lang, Key::ItemsCount, &n.to_string())
+    }
+}
+
+/// Kết quả "chọn theo danh sách": "Đã chọn 3/4 tên · không tìm thấy: a.mov".
+pub fn import_result(lang: Lang, matched: usize, total: usize, missing: &[String]) -> String {
+    let mut text = match lang {
+        Lang::En => format!("Selected {matched} of {total} names"),
+        Lang::Vi => format!("Đã chọn {matched}/{total} tên trong danh sách"),
+        Lang::Zh => format!("已选择列表中的 {matched}/{total} 个名称"),
+    };
+    if !missing.is_empty() {
+        let label = match lang {
+            Lang::En => "not found",
+            Lang::Vi => "không tìm thấy",
+            Lang::Zh => "未找到",
+        };
+        let shown: Vec<&str> = missing.iter().take(3).map(|s| s.as_str()).collect();
+        let more = if missing.len() > 3 { "…" } else { "" };
+        text.push_str(&format!(" · {label}: {}{more}", shown.join(", ")));
+    }
+    text
 }

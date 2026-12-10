@@ -17,6 +17,29 @@ impl ItemKind {
     pub fn is_folder(self) -> bool {
         matches!(self, ItemKind::Folder)
     }
+
+    /// Đoán loại tệp từ phần mở rộng (không phân biệt hoa thường).
+    pub fn from_ext(ext: &str) -> ItemKind {
+        match ext.to_ascii_lowercase().as_str() {
+            "mp4" | "mov" | "mxf" | "avi" | "mkv" | "mts" | "m4v" => ItemKind::Video,
+            "arw" | "cr2" | "cr3" | "nef" | "dng" | "raf" | "orf" => ItemKind::RawPhoto,
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "tif" | "tiff" | "heic" => ItemKind::Image,
+            "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "csv" => {
+                ItemKind::Document
+            }
+            "zip" | "rar" | "7z" | "tar" | "gz" => ItemKind::Archive,
+            "wav" | "mp3" | "aac" | "flac" | "m4a" => ItemKind::Audio,
+            _ => ItemKind::Other,
+        }
+    }
+}
+
+/// Phần mở rộng viết hoa của một tên tệp (`"clip.mp4"` -> `"MP4"`); rỗng nếu không có.
+pub fn ext_of(name: &str) -> String {
+    match name.rfind('.') {
+        Some(i) if i > 0 && i + 1 < name.len() => name[i + 1..].to_uppercase(),
+        _ => String::new(),
+    }
 }
 
 /// Chủ sở hữu của một mục trên Drive.
@@ -51,6 +74,8 @@ impl Access {
 #[derive(Clone, Debug)]
 pub struct DriveItem {
     pub id: u32,
+    /// Thư mục chứa mục này (`None` = ngoài cùng của cây).
+    pub parent: Option<u32>,
     pub name: String,
     pub kind: ItemKind,
     /// Phần mở rộng (viết hoa), rỗng với thư mục.
@@ -69,6 +94,10 @@ pub struct DriveItem {
 #[derive(Clone, Debug)]
 pub struct LocalEntry {
     pub id: u32,
+    /// Chỉ số ổ đĩa trong `MockData::local_volumes`.
+    pub volume: usize,
+    /// Thư mục chứa (`None` = gốc của ổ đĩa).
+    pub parent: Option<u32>,
     pub name: String,
     pub kind: ItemKind,
     pub ext: String,

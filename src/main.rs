@@ -8,6 +8,7 @@ mod app;
 mod data;
 mod format;
 mod i18n;
+mod rows;
 mod state;
 mod ui;
 

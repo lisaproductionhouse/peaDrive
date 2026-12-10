@@ -1,4 +1,6 @@
-//! Các enum trạng thái giao diện (không chứa dữ liệu Drive).
+//! Các enum / struct trạng thái giao diện (không chứa dữ liệu Drive).
+
+use std::collections::HashSet;
 
 use crate::i18n::Key;
 
@@ -52,6 +54,26 @@ impl DriveArea {
             DriveArea::Storage => Key::NavStorage,
         }
     }
+
+    /// Khu vực có cây thư mục để đi vào / quay ra (các khu vực còn lại là danh sách phẳng).
+    pub fn is_browsable(self) -> bool {
+        matches!(self, DriveArea::MyDrive | DriveArea::SharedWithMe)
+    }
+
+    /// Cách sắp xếp mặc định khi vào khu vực.
+    pub fn default_sort(self) -> SortSpec {
+        match self {
+            DriveArea::Storage => SortSpec {
+                key: SortKey::Size,
+                dir: SortDir::Desc,
+            },
+            DriveArea::Trash => SortSpec {
+                key: SortKey::Modified,
+                dir: SortDir::Desc,
+            },
+            _ => SortSpec::default(),
+        }
+    }
 }
 
 /// Trạng thái kết nối hiển thị bằng chấm ở góc phải thanh trạng thái.
@@ -60,4 +82,67 @@ pub enum Connection {
     Ready,
     /// Lý do mất kết nối (hiện trong tooltip).
     Lost(String),
+}
+
+/// Hai khung làm việc.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PaneKind {
+    Drive,
+    Local,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SortKey {
+    Name,
+    Modified,
+    Size,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SortDir {
+    Asc,
+    Desc,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SortSpec {
+    pub key: SortKey,
+    pub dir: SortDir,
+}
+
+impl Default for SortSpec {
+    fn default() -> Self {
+        Self {
+            key: SortKey::Name,
+            dir: SortDir::Asc,
+        }
+    }
+}
+
+impl SortSpec {
+    /// Bấm tiêu đề cột: cùng cột => đảo chiều; cột mới => chiều mặc định của cột đó.
+    pub fn after_click(self, key: SortKey) -> Self {
+        if self.key == key {
+            let dir = match self.dir {
+                SortDir::Asc => SortDir::Desc,
+                SortDir::Desc => SortDir::Asc,
+            };
+            Self { key, dir }
+        } else {
+            let dir = match key {
+                SortKey::Name => SortDir::Asc,
+                SortKey::Modified | SortKey::Size => SortDir::Desc,
+            };
+            Self { key, dir }
+        }
+    }
+}
+
+/// Vùng chọn + cách sắp xếp của một khung.
+#[derive(Default)]
+pub struct ListState {
+    pub selected: HashSet<u32>,
+    /// Mốc cho chọn dải bằng Shift.
+    pub anchor: Option<u32>,
+    pub sort: SortSpec,
 }
