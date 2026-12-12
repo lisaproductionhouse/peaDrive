@@ -17,7 +17,7 @@ impl PeaDriveApp {
         let active = self.data.active_task_count();
 
         // Dung lượng Drive của tài khoản đang dùng, ví dụ `14,4 GB / 15,0 GB`.
-        let account = &self.data.accounts[self.active_account];
+        let account = self.data.active_account();
         let storage_text = format!(
             "{} / {}",
             format_size(account.quota_used, lang),

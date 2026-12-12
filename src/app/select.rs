@@ -25,6 +25,7 @@ impl PeaDriveApp {
         let rows = self.rows(kind, cx);
 
         if click_count >= 2 && !shift && !toggle {
+            self.pane_list_mut(kind).collapse_on_click = None;
             if rows.iter().any(|r| r.id == id && r.is_folder()) {
                 self.open_folder(kind, id, window, cx);
             }
@@ -33,6 +34,7 @@ impl PeaDriveApp {
 
         let ids: Vec<u32> = rows.iter().map(|r| r.id).collect();
         let list = self.pane_list_mut(kind);
+        list.collapse_on_click = None;
         if shift {
             let from_anchor = list.anchor.filter(|a| ids.contains(a));
             let anchor = match from_anchor {
@@ -60,12 +62,29 @@ impl PeaDriveApp {
                 list.selected.insert(id);
             }
             list.anchor = Some(id);
+        } else if list.selected.contains(&id) && list.selected.len() > 1 {
+            // Giữ nguyên vùng chọn để còn kéo được cả nhóm; nếu chỉ nhấp thì `row_click` sẽ thu lại.
+            list.collapse_on_click = Some(id);
+            list.anchor = Some(id);
         } else {
             list.selected.clear();
             list.selected.insert(id);
             list.anchor = Some(id);
         }
         cx.notify();
+    }
+
+    /// Một cú nhấp trọn vẹn (nhấn + nhả trên cùng dòng, KHÔNG kéo) vào dòng đang nằm trong vùng chọn
+    /// nhiều dòng => thu vùng chọn về đúng dòng đó, như trình quản lý tệp thông thường.
+    pub(crate) fn row_click(&mut self, kind: PaneKind, id: u32, cx: &mut Context<Self>) {
+        let list = self.pane_list_mut(kind);
+        if list.collapse_on_click == Some(id) {
+            list.collapse_on_click = None;
+            list.selected.clear();
+            list.selected.insert(id);
+            list.anchor = Some(id);
+            cx.notify();
+        }
     }
 
     /// Bấm ô tick của một dòng: thêm / bớt dòng đó, giữ nguyên các dòng khác.

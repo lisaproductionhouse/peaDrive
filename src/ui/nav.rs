@@ -25,7 +25,8 @@ impl PeaDriveApp {
 
         let mut items = v_flex().gap_1();
         for (ix, area) in DriveArea::ALL.into_iter().enumerate() {
-            let active = self.area == area;
+            // Ở Chế độ Link không khu vực nào được tô sáng.
+            let active = self.area == area && !self.link_mode;
 
             let mut item = h_flex()
                 .id(("nav-item", ix))

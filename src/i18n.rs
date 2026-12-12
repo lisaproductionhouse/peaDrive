@@ -135,6 +135,39 @@ pub enum Key {
     ErrEmptyName,
     ErrNameExists,
     ErrInvalidName,
+    // Tài khoản
+    Accounts,
+    AddAccount,
+    RemoveAccount,
+    AddAccountDesc,
+    SignIn,
+    ConfirmRemoveTitle,
+    ConfirmRemoveDesc,
+    RemoveConfirmBtn,
+    ToastAccountAdded,
+    ToastAccountRemoved,
+    ErrInvalidEmail,
+    ErrAccountExists,
+    // Chế độ Link
+    LinkMode,
+    TipLinkMode,
+    LinkPlaceholder,
+    LinkOpen,
+    LinkExit,
+    LinkBanner,
+    LinkEmptyHint,
+    ErrInvalidLink,
+    // Khu vực Drive
+    EmptyTrash,
+    TrashNotice,
+    ConfirmEmptyTitle,
+    ToastTrashEmptied,
+    StorageNotice,
+    // Kéo-thả
+    DropBlockedLink,
+    DropBlockedArea,
+    DropNeedFolder,
+    UploadFolder,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -336,6 +369,97 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Tên không được chứa \\ / : * ? \" < > |",
             "名称不能包含 \\ / : * ? \" < > |",
         ],
+        // ── Tài khoản ────────────────────────────────────────────────
+        Key::Accounts => ["Accounts", "Tài khoản", "账号"],
+        Key::AddAccount => ["Add account", "Thêm tài khoản", "添加账号"],
+        Key::RemoveAccount => ["Remove account", "Gỡ tài khoản", "移除账号"],
+        Key::AddAccountDesc => [
+            "Sign in with a Google account. A browser window will open to authorize peaDrive.",
+            "Đăng nhập bằng tài khoản Google. Trình duyệt sẽ mở để cấp quyền cho peaDrive.",
+            "使用 Google 账号登录，将打开浏览器为 peaDrive 授权。",
+        ],
+        Key::SignIn => ["Sign in with Google", "Đăng nhập với Google", "使用 Google 登录"],
+        Key::ConfirmRemoveTitle => ["Remove {}?", "Gỡ tài khoản {}?", "移除账号 {}？"],
+        Key::ConfirmRemoveDesc => [
+            "The saved sign-in and this account's queued transfers will be removed. Your files on Drive are not affected.",
+            "Thông tin đăng nhập đã lưu và các tác vụ trong hàng đợi của tài khoản này sẽ bị xóa. Tệp trên Drive không bị ảnh hưởng.",
+            "将删除此账号已保存的登录信息及其队列任务，云端文件不受影响。",
+        ],
+        Key::RemoveConfirmBtn => ["Remove", "Gỡ", "移除"],
+        Key::ToastAccountAdded => ["Added {}", "Đã thêm tài khoản {}", "已添加账号 {}"],
+        Key::ToastAccountRemoved => ["Removed {}", "Đã gỡ tài khoản {}", "已移除账号 {}"],
+        Key::ErrInvalidEmail => [
+            "Enter a valid email address",
+            "Nhập địa chỉ email hợp lệ",
+            "请输入有效的邮箱地址",
+        ],
+        Key::ErrAccountExists => [
+            "This account is already added",
+            "Tài khoản này đã được thêm",
+            "该账号已添加",
+        ],
+
+        // ── Chế độ Link ──────────────────────────────────────────────
+        Key::LinkMode => ["Link", "Link", "链接"],
+        Key::TipLinkMode => [
+            "View content from a shared Drive link",
+            "Xem nội dung từ link chia sẻ Google Drive",
+            "通过分享链接查看云端内容",
+        ],
+        Key::LinkPlaceholder => [
+            "Paste a Google Drive share link…",
+            "Dán link chia sẻ Google Drive…",
+            "粘贴 Google Drive 分享链接…",
+        ],
+        Key::LinkOpen => ["Open", "Mở", "打开"],
+        Key::LinkExit => ["Exit link mode", "Thoát chế độ Link", "退出链接模式"],
+        Key::LinkBanner => [
+            "Link mode: view and download only. Editing and uploading are locked.",
+            "Chế độ Link: chỉ xem và tải xuống. Đã khóa chỉnh sửa và tải lên.",
+            "链接模式：仅可查看和下载，已锁定编辑与上传。",
+        ],
+        Key::LinkEmptyHint => [
+            "Paste a share link above to browse and download its content.",
+            "Dán link chia sẻ vào ô phía trên để xem và tải nội dung.",
+            "在上方粘贴分享链接即可浏览并下载其内容。",
+        ],
+        Key::ErrInvalidLink => [
+            "This is not a valid Google Drive link",
+            "Đây không phải link Google Drive hợp lệ",
+            "这不是有效的 Google Drive 链接",
+        ],
+
+        // ── Khu vực Drive ────────────────────────────────────────────
+        Key::EmptyTrash => ["Empty trash", "Dọn sạch thùng rác", "清空回收站"],
+        Key::TrashNotice => [
+            "Items in the trash are deleted forever after 30 days.",
+            "Mục trong thùng rác sẽ bị xóa vĩnh viễn sau 30 ngày.",
+            "回收站中的项目将在 30 天后永久删除。",
+        ],
+        Key::ConfirmEmptyTitle => ["Empty the trash?", "Dọn sạch thùng rác?", "清空回收站？"],
+        Key::ToastTrashEmptied => ["Trash emptied", "Đã dọn sạch thùng rác", "已清空回收站"],
+        Key::StorageNotice => [
+            "Largest files first",
+            "Các tệp lớn nhất hiển thị trước",
+            "优先显示最大的文件",
+        ],
+        // ── Kéo-thả ──────────────────────────────────────────────────
+        Key::DropBlockedLink => [
+            "Link mode: uploads are locked",
+            "Chế độ Link: đã khóa tải lên",
+            "链接模式：已锁定上传",
+        ],
+        Key::DropBlockedArea => [
+            "Open “My Drive” to upload",
+            "Hãy mở “Drive của tôi” để tải lên",
+            "请先打开“我的云端硬盘”再上传",
+        ],
+        Key::DropNeedFolder => [
+            "Open a folder first",
+            "Hãy mở một thư mục trước",
+            "请先打开一个文件夹",
+        ],
+        Key::UploadFolder => ["Upload folder", "Tải thư mục lên", "上传文件夹"],
     };
     row[lang.index()]
 }
@@ -381,4 +505,40 @@ pub fn import_result(lang: Lang, matched: usize, total: usize, missing: &[String
         text.push_str(&format!(" · {label}: {}{more}", shown.join(", ")));
     }
     text
+}
+
+/// "Đã dùng 14,4 GB / 15,0 GB"
+pub fn storage_usage(lang: Lang, used: &str, total: &str) -> String {
+    match lang {
+        Lang::En => format!("{used} of {total} used"),
+        Lang::Vi => format!("Đã dùng {used} / {total}"),
+        Lang::Zh => format!("已用 {used} / 共 {total}"),
+    }
+}
+
+/// Lớp phủ khi kéo vào khung Drive: "Thả để tải lên “Hanoi Shoot”".
+pub fn drop_upload_to(lang: Lang, dest: &str) -> String {
+    match lang {
+        Lang::En => format!("Drop to upload to “{dest}”"),
+        Lang::Vi => format!("Thả để tải lên “{dest}”"),
+        Lang::Zh => format!("松开以上传到“{dest}”"),
+    }
+}
+
+/// Lớp phủ khi kéo vào khung Máy tính: "Thả để tải về “2026-12 Hanoi”".
+pub fn drop_download_to(lang: Lang, dest: &str) -> String {
+    match lang {
+        Lang::En => format!("Drop to download to “{dest}”"),
+        Lang::Vi => format!("Thả để tải về “{dest}”"),
+        Lang::Zh => format!("松开以下载到“{dest}”"),
+    }
+}
+
+/// Thông báo sau khi thả: "Đã thêm 3 mục vào hàng đợi → “Hanoi Shoot”".
+pub fn queued_to(lang: Lang, count: &str, dest: &str) -> String {
+    match lang {
+        Lang::En => format!("Added {count} to the queue → “{dest}”"),
+        Lang::Vi => format!("Đã thêm {count} vào hàng đợi → “{dest}”"),
+        Lang::Zh => format!("已将 {count} 加入队列 → “{dest}”"),
+    }
 }

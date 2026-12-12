@@ -31,6 +31,9 @@ pub fn new_folder() -> Icon {
 pub fn upload() -> Icon {
     Icon::new(Lucide::Upload)
 }
+pub fn upload_folder() -> Icon {
+    Icon::new(Lucide::FolderUp)
+}
 pub fn download() -> Icon {
     Icon::new(Lucide::Download)
 }
@@ -64,4 +67,12 @@ pub fn import_list() -> Icon {
 }
 pub fn copy() -> Icon {
     Icon::new(IconName::Copy)
+}
+
+// Chế độ Link
+pub fn link_mode() -> Icon {
+    Icon::new(Lucide::Link)
+}
+pub fn lock() -> Icon {
+    Icon::new(Lucide::Lock)
 }

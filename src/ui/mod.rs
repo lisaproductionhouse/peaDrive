@@ -1,10 +1,12 @@
 //! Giao diện. Mỗi file là một vùng màn hình, viết dưới dạng `impl PeaDriveApp`.
 
 pub mod dialogs;
+pub mod drag;
 pub mod icons;
 pub mod palette;
 pub mod widgets;
 
+mod account_menu;
 mod download_bar;
 mod drive_pane;
 mod file_list;

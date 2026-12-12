@@ -1,21 +1,27 @@
 //! View gốc của ứng dụng: giữ toàn bộ state giao diện và ghép các vùng UI lại với nhau.
 //!
-//! * `mod.rs`    - struct state, khởi tạo, dữ liệu hiển thị (`rows`), render gốc.
-//! * `nav.rs`    - đi vào / ra thư mục, đổi khu vực, đổi ổ đĩa.
-//! * `select.rs` - chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc.
-//! * `actions.rs`- thao tác file trên dữ liệu giả lập (tạo, đổi tên, xóa, tải...).
+//! * `mod.rs`      - struct state, khởi tạo, dữ liệu hiển thị (`rows`), render gốc.
+//! * `nav.rs`      - đi vào / ra thư mục, đổi khu vực, đổi ổ đĩa.
+//! * `select.rs`   - chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc.
+//! * `actions.rs`  - thao tác file trên dữ liệu giả lập (tạo, đổi tên, xóa, tải...).
+//! * `accounts.rs` - đa tài khoản: chuyển, thêm, gỡ.
+//! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
+//! * `dnd.rs`      - kéo-thả: thả tệp từ hệ điều hành vào Drive, kéo các mục giữa hai khung.
 //!
 //! Từng vùng màn hình nằm trong `ui/*.rs` dưới dạng `impl PeaDriveApp { fn render_xxx(...) }`.
 
+mod accounts;
 mod actions;
+mod dnd;
+mod link;
 mod nav;
 mod select;
 
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::data::{MockData, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME};
+use crate::data::{LinkSession, MockData, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME};
 use crate::i18n::{Key, Lang, t};
 use crate::rows::{Row, sort_rows};
 use crate::state::{Connection, DriveArea, LayoutMode, ListState, PaneKind};
@@ -28,13 +34,22 @@ pub struct PeaDriveApp {
     pub(crate) layout: LayoutMode,
     // ── Khung Drive ──
     pub(crate) area: DriveArea,
-    pub(crate) active_account: usize,
     /// Chuỗi id thư mục đang mở trong "Drive của tôi" (rỗng = gốc).
     pub(crate) my_path: Vec<u32>,
     /// Như trên, cho "Được chia sẻ với tôi".
     pub(crate) shared_path: Vec<u32>,
     pub(crate) owned_only: bool,
     pub(crate) drive_list: ListState,
+    /// Menu chuyển / thêm / gỡ tài khoản đang mở?
+    pub(crate) account_menu_open: bool,
+    // ── Chế độ Link ──
+    /// Đang ở Chế độ Link (hiện ô dán link, khóa thao tác sửa / tải lên).
+    pub(crate) link_mode: bool,
+    /// Nội dung của link đã mở (None = chưa mở link nào). Luôn là None khi `link_mode == false`.
+    pub(crate) link: Option<LinkSession>,
+    pub(crate) link_input: Entity<InputState>,
+    /// Giữ đăng ký sự kiện (Enter trong ô dán link); thả ra là mất đăng ký.
+    _link_sub: Subscription,
     // ── Khung Máy tính ──
     pub(crate) local_volume: usize,
     pub(crate) local_path: Vec<u32>,
@@ -55,16 +70,21 @@ impl PeaDriveApp {
         let lang = Lang::default();
         let drive_search = Self::make_search_input(window, cx, lang, String::new());
         let local_search = Self::make_search_input(window, cx, lang, String::new());
+        let (link_input, link_sub) = Self::make_link_input(window, cx, lang, String::new());
         Self {
             lang,
             dark: true,
             layout: LayoutMode::default(),
             area: DriveArea::default(),
-            active_account: 0,
             my_path: START_DRIVE_PATH.to_vec(),
             shared_path: Vec::new(),
             owned_only: false,
             drive_list: ListState::default(),
+            account_menu_open: false,
+            link_mode: false,
+            link: None,
+            link_input,
+            _link_sub: link_sub,
             local_volume: START_LOCAL_VOLUME,
             local_path: START_LOCAL_PATH.to_vec(),
             local_show_drives: false,
@@ -77,7 +97,7 @@ impl PeaDriveApp {
         }
     }
 
-    // ── Ô tìm kiếm ────────────────────────────────────────────────────────
+    // ── Ô nhập ────────────────────────────────────────────────────────────
 
     /// Placeholder được đặt lúc tạo, nên đổi ngôn ngữ / chuyển thư mục thì tạo lại ô nhập.
     fn make_search_input(
@@ -96,12 +116,47 @@ impl PeaDriveApp {
         input
     }
 
-    /// Đổi ngôn ngữ: tạo lại các ô tìm kiếm (giữ nguyên chữ đã gõ).
+    /// Ô dán link (Chế độ Link). Enter = mở link. Trả về cả đăng ký sự kiện để chủ sở hữu giữ lại.
+    fn make_link_input(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        lang: Lang,
+        value: String,
+    ) -> (Entity<InputState>, Subscription) {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t(lang, Key::LinkPlaceholder))
+                .default_value(value)
+        });
+        let subscription = cx.subscribe_in(
+            &input,
+            window,
+            |this, _input, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    this.open_link(window, cx);
+                }
+            },
+        );
+        (input, subscription)
+    }
+
+    /// Đổi ngôn ngữ: tạo lại các ô nhập (giữ nguyên chữ đã gõ).
     pub(crate) fn rebuild_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let drive_text = self.drive_search.read(cx).value().to_string();
         let local_text = self.local_search.read(cx).value().to_string();
+        let link_text = self.link_input.read(cx).value().to_string();
         self.drive_search = Self::make_search_input(window, cx, self.lang, drive_text);
         self.local_search = Self::make_search_input(window, cx, self.lang, local_text);
+        let (input, subscription) = Self::make_link_input(window, cx, self.lang, link_text);
+        self.link_input = input;
+        self._link_sub = subscription;
+    }
+
+    /// Xóa nội dung ô dán link.
+    pub(crate) fn reset_link_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (input, subscription) = Self::make_link_input(window, cx, self.lang, String::new());
+        self.link_input = input;
+        self._link_sub = subscription;
     }
 
     /// Xóa nội dung ô tìm kiếm của một khung (khi đổi thư mục).
@@ -151,6 +206,9 @@ impl PeaDriveApp {
 
     /// Chuỗi id thư mục đang mở của khung Drive (khu vực phẳng => rỗng).
     pub(crate) fn current_drive_path(&self) -> &[u32] {
+        if let Some(link) = &self.link {
+            return link.path.as_slice();
+        }
         match self.area {
             DriveArea::MyDrive => self.my_path.as_slice(),
             DriveArea::SharedWithMe => self.shared_path.as_slice(),
@@ -165,12 +223,23 @@ impl PeaDriveApp {
         let query = self.search_query(kind, cx);
         let mut rows: Vec<Row> = match kind {
             PaneKind::Drive => {
-                let folder = self.current_drive_path().last().copied();
-                self.data
-                    .items_for_area(self.area, folder)
-                    .into_iter()
-                    .map(Row::from_drive)
-                    .collect()
+                if let Some(link) = &self.link {
+                    let parent = link.path.last().copied();
+                    link.children(parent)
+                        .into_iter()
+                        .map(Row::from_link)
+                        .collect()
+                } else if self.link_mode {
+                    // Đang chờ người dùng dán link.
+                    Vec::new()
+                } else {
+                    let folder = self.current_drive_path().last().copied();
+                    self.data
+                        .items_for_area(self.area, folder)
+                        .into_iter()
+                        .map(Row::from_drive)
+                        .collect()
+                }
             }
             PaneKind::Local => {
                 if self.local_show_drives {
@@ -232,7 +301,7 @@ impl Render for PeaDriveApp {
             main = main.child(self.render_queue_panel(pal, cx));
         }
 
-        v_flex()
+        let mut root = v_flex()
             .size_full()
             .bg(pal.bg)
             .text_color(pal.fg)
@@ -245,6 +314,12 @@ impl Render for PeaDriveApp {
                     .child(self.render_nav(pal, cx))
                     .child(main),
             )
-            .child(self.render_status_bar(pal, cx))
+            .child(self.render_status_bar(pal, cx));
+
+        // Lớp phủ: menu tài khoản (vẽ sau cùng nên nằm trên mọi thứ khác trừ hộp thoại).
+        if self.account_menu_open {
+            root = root.child(self.render_account_menu(pal, cx));
+        }
+        root
     }
 }

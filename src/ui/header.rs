@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::i18n::{Key, t};
+use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::v_divider;
 
@@ -16,7 +17,7 @@ impl PeaDriveApp {
     pub(crate) fn render_header(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let dual = self.layout.is_dual();
-        let email = self.data.accounts[self.active_account].email.clone();
+        let email = self.data.active_account().email.clone();
         let task_count = self.data.tasks.len();
 
         let brand = h_flex()
@@ -43,18 +44,29 @@ impl PeaDriveApp {
                     .child("peaDrive"),
             );
 
+        // Bấm chip: mở menu chuyển / thêm / gỡ tài khoản (xem `account_menu.rs`).
         let account_btn = Button::new("btn-account")
             .ghost()
             .small()
             .icon(IconName::CircleUser)
             .label(email)
             .dropdown_caret(true)
+            .selected(self.account_menu_open)
             .tooltip(t(lang, Key::TipAccount))
             .on_click(cx.listener(|this, _, _, cx| {
-                // Phần 3 sẽ thay bằng popup chọn / thêm / gỡ tài khoản.
-                // Tạm thời xoay vòng tài khoản để xem dữ liệu mock thay đổi.
-                this.active_account = (this.active_account + 1) % this.data.accounts.len();
-                cx.notify();
+                this.toggle_account_menu(cx);
+            }));
+
+        // Chế độ Link: dán link chia sẻ để xem / tải nội dung; khóa mọi thao tác sửa.
+        let link_btn = Button::new("btn-link")
+            .ghost()
+            .small()
+            .icon(icons::link_mode())
+            .label(t(lang, Key::LinkMode))
+            .selected(self.link_mode)
+            .tooltip(t(lang, Key::TipLinkMode))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_link_mode(window, cx);
             }));
 
         let layout_btn = Button::new("btn-layout")
@@ -139,6 +151,7 @@ impl PeaDriveApp {
             .child(brand)
             .child(v_divider(pal))
             .child(account_btn)
+            .child(link_btn)
             .child(div().flex_1())
             .child(layout_btn)
             .child(lang_btn)

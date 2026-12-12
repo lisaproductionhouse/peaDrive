@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use super::models::{
-    Access, Account, Direction, DriveItem, ItemKind, LocalEntry, LocalVolume, Owner, SmartWatch,
-    TaskStatus, TransferTask, ext_of,
+    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume, Owner,
+    SmartWatch, TaskStatus, TransferTask, ext_of,
 };
 use crate::state::DriveArea;
 
@@ -41,8 +41,13 @@ const MAI: (&str, &str) = ("Mai Le", "mai.le@agency.com");
 
 pub struct MockData {
     pub accounts: Vec<Account>,
-    /// Toàn bộ cây Drive (liên kết bằng `parent`); lọc theo khu vực bằng `items_for_area`.
+    /// Chỉ số tài khoản đang dùng trong `accounts`.
+    pub active: usize,
+    /// Toàn bộ cây Drive CỦA TÀI KHOẢN ĐANG DÙNG (liên kết bằng `parent`);
+    /// lọc theo khu vực bằng `items_for_area`. Dữ liệu các tài khoản khác nằm trong `stash`.
     pub drive_items: Vec<DriveItem>,
+    /// Cây Drive của từng tài khoản; chỗ của tài khoản đang dùng để trống (dữ liệu đang ở `drive_items`).
+    stash: Vec<Vec<DriveItem>>,
     pub local_volumes: Vec<LocalVolume>,
     /// Toàn bộ cây tệp cục bộ của mọi ổ đĩa (liên kết bằng `volume` + `parent`).
     pub local_entries: Vec<LocalEntry>,
@@ -385,7 +390,9 @@ impl MockData {
 
         Self {
             accounts,
+            active: 0,
             drive_items,
+            stash: vec![Vec::new(), tree_minh(), tree_archive()],
             local_volumes,
             local_entries,
             download_dir: "C:\\Users\\Pea\\Downloads\\peaDrive".to_string(),
@@ -395,7 +402,81 @@ impl MockData {
         }
     }
 
+    // ── Tài khoản ─────────────────────────────────────────────────────────
+
+    pub fn active_account(&self) -> &Account {
+        &self.accounts[self.active]
+    }
+
+    /// Đổi tài khoản đang dùng: cất cây Drive hiện tại vào `stash`, lấy cây của tài khoản đích ra.
+    pub fn switch_account(&mut self, to: usize) {
+        if to == self.active || to >= self.accounts.len() {
+            return;
+        }
+        let current = std::mem::take(&mut self.drive_items);
+        self.stash[self.active] = current;
+        self.drive_items = std::mem::take(&mut self.stash[to]);
+        self.active = to;
+    }
+
+    /// Thêm tài khoản mới (dữ liệu khởi đầu nhỏ). Trả về chỉ số của tài khoản vừa thêm.
+    pub fn add_account(&mut self, email: &str) -> usize {
+        let id = self.accounts.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+        self.accounts.push(Account {
+            id,
+            name: name_from_email(email),
+            email: email.to_string(),
+            quota_used: mib(380.0),
+            quota_total: gib(15.0),
+        });
+        self.stash.push(tree_starter());
+        self.accounts.len() - 1
+    }
+
+    pub fn has_account(&self, email: &str) -> bool {
+        self.accounts
+            .iter()
+            .any(|a| a.email.eq_ignore_ascii_case(email))
+    }
+
+    /// Gỡ một tài khoản (luôn giữ lại ít nhất một) cùng các tác vụ hàng đợi của nó.
+    /// Gỡ đúng tài khoản đang dùng thì tự chuyển sang tài khoản kề. Trả về `false` nếu không gỡ được.
+    pub fn remove_account(&mut self, index: usize) -> bool {
+        if self.accounts.len() <= 1 || index >= self.accounts.len() {
+            return false;
+        }
+        let email = self.accounts[index].email.clone();
+        self.tasks.retain(|t| t.account != email);
+
+        if index == self.active {
+            let next = if index == 0 { 1 } else { index - 1 };
+            self.switch_account(next);
+        }
+        self.accounts.remove(index);
+        self.stash.remove(index);
+        if self.active > index {
+            self.active -= 1;
+        }
+        true
+    }
+
+    // ── Chế độ Link ───────────────────────────────────────────────────────
+
+    /// Mở một link chia sẻ Drive (giả lập). `None` nếu không phải link Drive hợp lệ.
+    pub fn open_link(url: &str) -> Option<LinkSession> {
+        let (is_folder, token) = parse_drive_link(url)?;
+        Some(mock_link_content(url.trim(), is_folder, &token))
+    }
+
     // ── Truy vấn ──────────────────────────────────────────────────────────
+
+    pub fn trashed_ids(&self) -> Vec<u32> {
+        self.drive_items
+            .iter()
+            .filter(|i| i.trashed)
+            .map(|i| i.id)
+            .collect()
+    }
 
     pub fn drive_item(&self, id: u32) -> Option<&DriveItem> {
         self.drive_items.iter().find(|i| i.id == id)
@@ -631,5 +712,142 @@ impl MockData {
             }
         }
         (down, up)
+    }
+}
+
+// ── Dữ liệu của các tài khoản khác ────────────────────────────────────────
+
+/// "pea.studio@gmail.com" -> "Pea Studio".
+fn name_from_email(email: &str) -> String {
+    let local = email.split('@').next().unwrap_or(email);
+    local
+        .split(|c: char| c == '.' || c == '_' || c == '-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Tài khoản "Minh Anh".
+fn tree_minh() -> Vec<DriveItem> {
+    vec![
+        dfolder(1, None, "Wedding 2026", "2026-11-22 20:10"),
+        dfolder(11, Some(1), "Ceremony", "2026-11-22 20:10"),
+        dfile(111, Some(11), "CER_0001.MP4", gib(1.9), "2026-11-21 10:05"),
+        dfile(112, Some(11), "CER_0002.MP4", gib(2.1), "2026-11-21 10:41"),
+        dfolder(12, Some(1), "Reception", "2026-11-22 19:00"),
+        dfile(121, Some(12), "REC_0001.MP4", gib(1.4), "2026-11-21 18:20"),
+        dfile(13, Some(1), "Contract_Hoa-Binh.pdf", mib(1.2), "2026-10-02 09:00"),
+        dfolder(2, None, "Receipts", "2026-12-01 08:15"),
+        dfile(21, Some(2), "Receipt_Nov.pdf", mib(0.2), "2026-11-30 17:30"),
+        dfile(22, Some(2), "Receipt_Dec.pdf", mib(0.2), "2026-12-01 08:15"),
+        dfolder(3, None, "Photos Hanoi", "2026-10-18 16:40"),
+        dfile(31, Some(3), "IMG_0101.JPG", mib(6.2), "2026-10-18 16:40"),
+        dfile(32, Some(3), "IMG_0102.JPG", mib(6.0), "2026-10-18 16:41"),
+        dfile(33, Some(3), "IMG_0103.JPG", mib(6.4), "2026-10-18 16:42"),
+        dfile(4, None, "Budget_2026.xlsx", mib(0.9), "2026-12-05 11:00"),
+        dfile(5, None, "Show_reel_v7.mp4", gib(2.2), "2026-12-07 22:30").starred(),
+        dfolder(6, None, "Client brief", "2026-12-03 10:00").by(LINH, Access::ViewOnly),
+        dfile(61, Some(6), "brief_v2.docx", mib(0.5), "2026-12-03 10:00").by(LINH, Access::ViewOnly),
+        dfile(7, None, "old_cut.mp4", gib(1.1), "2026-09-14 12:00").trashed(),
+    ]
+}
+
+/// Tài khoản "Archive Team": toàn tệp nén lớn.
+fn tree_archive() -> Vec<DriveItem> {
+    vec![
+        dfolder(1, None, "Archive 2019", "2026-01-12 09:00"),
+        dfile(11, Some(1), "projects_2019.zip", gib(6.8), "2026-01-12 09:00"),
+        dfile(12, Some(1), "raw_dump_2019.zip", gib(11.2), "2026-01-12 09:30"),
+        dfolder(2, None, "Archive 2020", "2026-01-12 10:00"),
+        dfile(21, Some(2), "projects_2020.zip", gib(9.4), "2026-01-12 10:00"),
+        dfolder(3, None, "Archive 2021", "2026-01-13 09:00"),
+        dfile(31, Some(3), "projects_2021.zip", gib(12.5), "2026-01-13 09:00"),
+        dfile(32, Some(3), "masters_2021.mxf", gib(8.1), "2026-01-13 09:40"),
+        dfile(4, None, "Index.xlsx", mib(2.0), "2026-12-02 16:00"),
+        dfile(5, None, "README.txt", kib(1.0), "2026-01-12 08:50"),
+        dfolder(6, None, "Partner assets", "2026-11-11 14:20").by(MAI, Access::Edit),
+        dfile(61, Some(6), "logo_pack.zip", mib(120.0), "2026-11-11 14:20").by(MAI, Access::Edit),
+    ]
+}
+
+/// Dữ liệu khởi đầu của tài khoản vừa thêm.
+fn tree_starter() -> Vec<DriveItem> {
+    vec![
+        dfolder(1, None, "My first folder", MOCK_NOW),
+        dfile(2, None, "Getting started.pdf", mib(0.4), MOCK_NOW),
+        dfolder(3, None, "Photos", MOCK_NOW),
+        dfile(4, Some(3), "welcome.jpg", mib(2.1), MOCK_NOW),
+    ]
+}
+
+// ── Link chia sẻ (giả lập) ────────────────────────────────────────────────
+
+/// Nhận dạng link Drive: trả về (là thư mục?, mã trong link). Hỗ trợ
+/// `.../folders/<id>`, `.../file/d/<id>/...` và `...?id=<id>`.
+fn parse_drive_link(url: &str) -> Option<(bool, String)> {
+    let url = url.trim();
+    let lower = url.to_lowercase();
+    if !(lower.contains("drive.google.com") || lower.contains("docs.google.com")) {
+        return None;
+    }
+    let (is_folder, rest) = if let Some(pos) = url.find("/folders/") {
+        (true, &url[pos + "/folders/".len()..])
+    } else if let Some(pos) = url.find("/d/") {
+        (false, &url[pos + "/d/".len()..])
+    } else if let Some(pos) = url.find("id=") {
+        (false, &url[pos + "id=".len()..])
+    } else {
+        return None;
+    };
+    let token: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if token.len() < 6 {
+        None
+    } else {
+        Some((is_folder, token))
+    }
+}
+
+/// Nội dung giả lập của một link: thư mục có vài thư mục con + tệp, hoặc một tệp đơn.
+fn mock_link_content(url: &str, is_folder: bool, token: &str) -> LinkSession {
+    let short: String = token.chars().take(6).collect();
+    let by = |item: DriveItem| item.by(("Link owner", "owner@example.com"), Access::ViewOnly);
+
+    if is_folder {
+        let items = vec![
+            by(dfolder(50_001, None, "Raw", "2026-11-30 22:10")),
+            by(dfolder(50_002, None, "Selects", "2026-12-01 09:30")),
+            by(dfile(50_003, None, "Brief.pdf", mib(3.1), "2026-11-28 10:00")),
+            by(dfile(50_004, None, "Reference_cut.mp4", gib(1.3), "2026-12-01 09:45")),
+            by(dfile(50_005, None, "Notes.txt", kib(2.0), "2026-11-28 10:05")),
+            by(dfile(50_011, Some(50_001), "A001_C001.MXF", gib(5.2), "2026-11-30 21:40")),
+            by(dfile(50_012, Some(50_001), "A001_C002.MXF", gib(4.8), "2026-11-30 22:00")),
+            by(dfile(50_013, Some(50_001), "A001_C003.MXF", gib(5.0), "2026-11-30 22:10")),
+            by(dfile(50_021, Some(50_002), "select_01.MOV", gib(1.2), "2026-12-01 09:10")),
+            by(dfile(50_022, Some(50_002), "select_02.MOV", gib(0.9), "2026-12-01 09:30")),
+        ];
+        LinkSession {
+            url: url.to_string(),
+            title: format!("Shared folder · {short}"),
+            items,
+            path: Vec::new(),
+        }
+    } else {
+        let name = "Interview_Final_v3.mp4";
+        LinkSession {
+            url: url.to_string(),
+            title: format!("{name} · {short}"),
+            items: vec![by(dfile(50_001, None, name, gib(2.4), "2026-12-04 18:20"))],
+            path: Vec::new(),
+        }
     }
 }

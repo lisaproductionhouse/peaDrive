@@ -8,6 +8,6 @@ mod models;
 
 pub use mock::{MockData, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME};
 pub use models::{
-    Access, Account, Direction, DriveItem, ItemKind, LocalEntry, LocalVolume, Owner, SmartWatch,
-    TaskStatus, TransferTask,
+    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume, Owner,
+    SmartWatch, TaskStatus, TransferTask,
 };

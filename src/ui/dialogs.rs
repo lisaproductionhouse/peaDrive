@@ -1,8 +1,11 @@
-//! Hộp thoại dựng sẵn (Dialog / AlertDialog của GPUI Kit) cho các thao tác file.
+//! Hộp thoại dựng sẵn (Dialog / AlertDialog của GPUI Kit) cho các thao tác file và tài khoản.
 //!
-//! Mỗi hàm nhận dữ liệu thuần + callback nên logic nghiệp vụ nằm ở `app/actions.rs`.
+//! Mỗi hàm nhận dữ liệu thuần + callback nên logic nghiệp vụ nằm ở `app/*.rs`.
 //! Dialog do `Root` tự vẽ; hàm dựng có thể bị gọi lại khi vẽ lại nên chỉ dựng nhẹ,
 //! còn các thực thể bền (ô nhập) được tạo trước và truyền vào bằng handle.
+//!
+//! Lưu ý API (GPUI Kit 0.13): `Dialog::footer` nhận MỘT PHẦN TỬ (không phải closure như ví dụ cũ
+//! trong tài liệu) và khi đã đặt footer thì `button_props` bị bỏ qua - các nút tự vẽ bằng `dialog_footer`.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -10,6 +13,7 @@ use std::rc::Rc;
 use gpui_kit::component::{
     ActiveTheme as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
+    h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     notification::Notification,
     v_flex,
@@ -21,7 +25,7 @@ use crate::i18n::{Key, t};
 use crate::state::PaneKind;
 use crate::ui::icons;
 
-/// Gọi khi bấm OK / Enter trong hộp thoại nhập tên: `true` = đóng hộp thoại, `false` = giữ mở (tên không hợp lệ).
+/// Gọi khi bấm OK / Enter trong hộp thoại nhập: `true` = đóng hộp thoại, `false` = giữ mở (dữ liệu không hợp lệ).
 pub(crate) type NameSubmit =
     Rc<dyn Fn(&mut PeaDriveApp, String, &mut Window, &mut Context<PeaDriveApp>) -> bool>;
 
@@ -30,14 +34,21 @@ pub(crate) type ConfirmFn = Rc<dyn Fn(&mut PeaDriveApp, &mut Window, &mut Contex
 
 type CommitFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 
+/// Chân hộp thoại: các nút canh phải.
+fn dialog_footer(buttons: Vec<Button>) -> Div {
+    h_flex().w_full().gap_2().justify_end().children(buttons)
+}
+
 impl PeaDriveApp {
-    /// Hộp thoại một ô nhập tên (Tạo thư mục / Đổi tên). Enter = OK, Esc = hủy.
+    /// Hộp thoại một ô nhập (Tạo thư mục / Đổi tên / Thêm tài khoản). Enter = OK, Esc = hủy.
+    /// `hint` là dòng chú thích phía trên ô nhập.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_name_dialog(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         title: String,
+        hint: Option<String>,
         ok_text: &'static str,
         cancel_text: &'static str,
         initial: String,
@@ -52,6 +63,7 @@ impl PeaDriveApp {
             if first_open.replace(false) {
                 input.focus_handle(cx).focus(window, cx);
             }
+            let muted = cx.theme().muted_foreground;
 
             // Dùng chung cho nút OK và phím Enter.
             let commit: CommitFn = {
@@ -63,35 +75,38 @@ impl PeaDriveApp {
                     view.update(cx, |this, cx| submit(this, text, window, cx))
                 })
             };
-            let footer_commit = commit.clone();
+            let ok_commit = commit.clone();
+
+            let mut body = v_flex().gap_2();
+            if let Some(text) = &hint {
+                body = body.child(div().text_sm().text_color(muted).child(text.clone()));
+            }
+            body = body.child(Input::new(&input));
 
             dialog
                 .title(title.clone())
-                .w(px(420.))
-                .child(Input::new(&input))
-                .footer(move |_, _, _, _| {
-                    let ok_commit = footer_commit.clone();
-                    vec![
-                        Button::new("dlg-cancel")
-                            .label(cancel_text)
-                            .on_click(|_, window, cx| {
+                .w(px(440.))
+                .child(body)
+                .footer(dialog_footer(vec![
+                    Button::new("dlg-cancel")
+                        .label(cancel_text)
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                    Button::new("dlg-ok")
+                        .primary()
+                        .label(ok_text)
+                        .on_click(move |_, window, cx| {
+                            if ok_commit(window, cx) {
                                 window.close_dialog(cx);
-                            }),
-                        Button::new("dlg-ok")
-                            .primary()
-                            .label(ok_text)
-                            .on_click(move |_, window, cx| {
-                                if ok_commit(window, cx) {
-                                    window.close_dialog(cx);
-                                }
-                            }),
-                    ]
-                })
+                            }
+                        }),
+                ]))
                 .on_ok(move |_, window, cx| commit(window, cx))
         });
     }
 
-    /// Hộp thoại xác nhận (Chuyển vào thùng rác / Xóa vĩnh viễn). `danger` = nút đồng ý màu đỏ.
+    /// Hộp thoại xác nhận (thùng rác / xóa vĩnh viễn / gỡ tài khoản). `danger` = nút đồng ý màu đỏ.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open_confirm_dialog(
         &mut self,
@@ -178,24 +193,21 @@ impl PeaDriveApp {
                         .child(div().text_sm().text_color(muted).child(hint))
                         .child(list),
                 )
-                .footer(move |_, _, _, _| {
-                    let payload = payload.clone();
-                    vec![
-                        Button::new("share-close")
-                            .label(close_text)
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                            }),
-                        Button::new("share-copy")
-                            .primary()
-                            .icon(icons::copy())
-                            .label(copy_text)
-                            .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(payload.clone()));
-                                window.push_notification(Notification::success(copied), cx);
-                            }),
-                    ]
-                })
+                .footer(dialog_footer(vec![
+                    Button::new("share-close")
+                        .label(close_text)
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                    Button::new("share-copy")
+                        .primary()
+                        .icon(icons::copy())
+                        .label(copy_text)
+                        .on_click(move |_, window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(payload.clone()));
+                            window.push_notification(Notification::success(copied), cx);
+                        }),
+                ]))
         });
     }
 
@@ -233,8 +245,7 @@ impl PeaDriveApp {
                     view.update(cx, |this, cx| this.apply_name_list(kind, &text, window, cx))
                 })
             };
-            let footer_apply = apply.clone();
-            let footer_view = view.clone();
+            let pick_view = view.clone();
 
             dialog
                 .title(title)
@@ -245,34 +256,30 @@ impl PeaDriveApp {
                         .child(div().text_sm().text_color(muted).child(description))
                         .child(Textarea::new(&state)),
                 )
-                .footer(move |_, _, _, _| {
-                    let apply = footer_apply.clone();
-                    let view = footer_view.clone();
-                    vec![
-                        Button::new("import-pick")
-                            .label(pick_text)
-                            .on_click(move |_, window, cx| {
-                                // Đóng hộp thoại hiện tại rồi mở lại với nội dung "tệp .txt" đã chọn.
+                .footer(dialog_footer(vec![
+                    Button::new("import-pick")
+                        .label(pick_text)
+                        .on_click(move |_, window, cx| {
+                            // Đóng hộp thoại hiện tại rồi mở lại với nội dung "tệp .txt" đã chọn.
+                            window.close_dialog(cx);
+                            pick_view.update(cx, |this, cx| {
+                                this.action_import_pick(kind, window, cx)
+                            });
+                        }),
+                    Button::new("import-cancel")
+                        .label(cancel_text)
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                    Button::new("import-apply")
+                        .primary()
+                        .label(apply_text)
+                        .on_click(move |_, window, cx| {
+                            if apply(window, cx) {
                                 window.close_dialog(cx);
-                                view.update(cx, |this, cx| {
-                                    this.action_import_pick(kind, window, cx)
-                                });
-                            }),
-                        Button::new("import-cancel")
-                            .label(cancel_text)
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                            }),
-                        Button::new("import-apply")
-                            .primary()
-                            .label(apply_text)
-                            .on_click(move |_, window, cx| {
-                                if apply(window, cx) {
-                                    window.close_dialog(cx);
-                                }
-                            }),
-                    ]
-                })
+                            }
+                        }),
+                ]))
         });
     }
 }

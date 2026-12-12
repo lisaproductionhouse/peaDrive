@@ -3,6 +3,7 @@
 //! Logic chọn / sắp xếp nằm ở `app/select.rs`.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::{
     Icon, IconName, Selectable as _, Sizable as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
@@ -11,9 +12,10 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::format::format_size;
-use crate::i18n::{Key, t, tf};
+use crate::i18n::{Key, items, t, tf};
 use crate::rows::Row;
 use crate::state::{DriveArea, PaneKind, SortDir, SortKey};
+use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{
@@ -66,7 +68,7 @@ impl PeaDriveApp {
             )
             .child(div().flex_1());
 
-        if kind == PaneKind::Drive {
+        if kind == PaneKind::Drive && !self.link_mode {
             bar = bar.child(
                 action_button(
                     "tool-owned",
@@ -236,6 +238,15 @@ impl PeaDriveApp {
             }
         };
 
+        // Các dòng đang chọn (đang hiển thị): nếu kéo một dòng thuộc nhóm này thì mang theo cả nhóm.
+        let list = self.pane_list(kind);
+        let drag_ids: Arc<[u32]> = rows
+            .iter()
+            .filter(|r| list.selected.contains(&r.id))
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+            .into();
+
         let mut body = v_flex()
             .id(("list-body", scope))
             .flex_1()
@@ -243,9 +254,12 @@ impl PeaDriveApp {
             .w_full()
             .overflow_y_scroll();
         if rows.is_empty() {
+            let waiting_for_link = kind == PaneKind::Drive && self.link_mode && self.link.is_none();
             let filtered = !self.search_query(kind, cx).is_empty()
                 || (kind == PaneKind::Drive && self.owned_only);
-            let text = if filtered {
+            let text = if waiting_for_link {
+                t(lang, Key::LinkEmptyHint)
+            } else if filtered {
                 t(lang, Key::NoResults)
             } else {
                 t(lang, Key::EmptyFolder)
@@ -253,7 +267,7 @@ impl PeaDriveApp {
             body = body.child(empty_state(pal, text));
         }
         for (ix, row) in rows.iter().enumerate() {
-            body = body.child(self.list_row(pal, kind, row, ix, cx));
+            body = body.child(self.list_row(pal, kind, row, ix, &drag_ids, cx));
         }
         body.into_any_element()
     }
@@ -264,6 +278,7 @@ impl PeaDriveApp {
         kind: PaneKind,
         row: &Row,
         ix: usize,
+        drag_ids: &Arc<[u32]>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.lang;
@@ -342,6 +357,51 @@ impl PeaDriveApp {
         } else {
             let hover = pal.accent.opacity(0.5);
             line = line.hover(move |style| style.bg(hover));
+        }
+
+        // Nhấp trọn vẹn (không kéo) vào dòng đang nằm trong vùng chọn nhiều dòng: thu vùng chọn về dòng này.
+        line = line.on_click(cx.listener(move |this, _, _, cx| {
+            this.row_click(kind, id, cx);
+        }));
+
+        // Kéo (chỉ ở chế độ 2 cột): mang theo cả nhóm đã chọn nếu dòng này đang nằm trong đó.
+        if self.can_drag_from(kind) {
+            let in_group = selected && drag_ids.len() > 1;
+            let (ids, label): (Arc<[u32]>, String) = if in_group {
+                (drag_ids.clone(), items(lang, drag_ids.len()))
+            } else {
+                (Arc::from(vec![id]), row.name.clone())
+            };
+            let payload = DragPayload {
+                source: kind,
+                ids,
+                label: label.into(),
+                dark: pal.dark,
+            };
+            line = line.on_drag(payload, |payload, _, _, cx| cx.new(|_| payload.clone()));
+        }
+
+        // Dòng thư mục là nơi thả: mục kéo từ khung kia, và (khung Drive) tệp từ hệ điều hành.
+        if row.is_folder() {
+            let highlight = pal.primary.opacity(0.22);
+            line = line
+                .on_drop(cx.listener(move |this, payload: &DragPayload, window, cx| {
+                    this.drop_internal(payload, kind, Some(id), window, cx);
+                }))
+                .drag_over::<DragPayload>(move |style, payload, _, _| {
+                    if payload.source != kind {
+                        style.bg(highlight)
+                    } else {
+                        style
+                    }
+                });
+            if kind == PaneKind::Drive {
+                line = line
+                    .on_drop(cx.listener(move |this, external: &ExternalPaths, window, cx| {
+                        this.drop_external_files(external.paths().to_vec(), Some(id), window, cx);
+                    }))
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(highlight));
+            }
         }
 
         line.on_mouse_down(

@@ -1,4 +1,5 @@
 //! Điều hướng: đổi khu vực, đi vào / ra thư mục, nhảy tới một mắt xích của breadcrumb, đổi ổ đĩa.
+//! Ở Chế độ Link, "thư mục đang mở" của khung Drive là đường dẫn bên trong nội dung của link.
 
 use gpui_kit::*;
 
@@ -11,8 +12,13 @@ impl PeaDriveApp {
         !self.current_drive_path().is_empty()
     }
 
+    /// Chọn một khu vực ở cột trái. Đang ở Chế độ Link thì tự thoát chế độ đó.
     pub(crate) fn set_area(&mut self, area: DriveArea, window: &mut Window, cx: &mut Context<Self>) {
-        if self.area == area {
+        let was_link = self.link_mode;
+        if was_link {
+            self.leave_link_mode(window, cx);
+        }
+        if self.area == area && !was_link {
             return;
         }
         self.area = area;
@@ -41,6 +47,10 @@ impl PeaDriveApp {
     }
 
     fn drive_open_folder(&mut self, id: u32) -> bool {
+        if let Some(link) = self.link.as_mut() {
+            link.path.push(id);
+            return true;
+        }
         match self.area {
             DriveArea::MyDrive => self.my_path.push(id),
             DriveArea::SharedWithMe => self.shared_path.push(id),
@@ -69,15 +79,21 @@ impl PeaDriveApp {
     /// Nút Quay lại: lên thư mục cha; ở gốc ổ đĩa (khung Máy tính) thì về danh sách ổ đĩa.
     pub(crate) fn go_back(&mut self, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
-            PaneKind::Drive => match self.area {
-                DriveArea::MyDrive => {
-                    self.my_path.pop();
+            PaneKind::Drive => {
+                if let Some(link) = self.link.as_mut() {
+                    link.path.pop();
+                } else {
+                    match self.area {
+                        DriveArea::MyDrive => {
+                            self.my_path.pop();
+                        }
+                        DriveArea::SharedWithMe => {
+                            self.shared_path.pop();
+                        }
+                        _ => return,
+                    }
                 }
-                DriveArea::SharedWithMe => {
-                    self.shared_path.pop();
-                }
-                _ => return,
-            },
+            }
             PaneKind::Local => {
                 if self.local_path.pop().is_none() {
                     self.local_show_drives = true;
@@ -96,11 +112,17 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         match kind {
-            PaneKind::Drive => match self.area {
-                DriveArea::MyDrive => self.my_path.truncate(depth),
-                DriveArea::SharedWithMe => self.shared_path.truncate(depth),
-                _ => return,
-            },
+            PaneKind::Drive => {
+                if let Some(link) = self.link.as_mut() {
+                    link.path.truncate(depth);
+                } else {
+                    match self.area {
+                        DriveArea::MyDrive => self.my_path.truncate(depth),
+                        DriveArea::SharedWithMe => self.shared_path.truncate(depth),
+                        _ => return,
+                    }
+                }
+            }
             PaneKind::Local => {
                 self.local_path.truncate(depth);
                 self.local_show_drives = false;
@@ -128,7 +150,12 @@ impl PeaDriveApp {
     }
 
     /// Sau mỗi lần đổi vị trí: bỏ vùng chọn và xóa ô tìm kiếm của khung đó.
-    fn after_navigation(&mut self, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn after_navigation(
+        &mut self,
+        kind: PaneKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let list = self.pane_list_mut(kind);
         list.selected.clear();
         list.anchor = None;

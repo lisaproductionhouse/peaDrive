@@ -172,3 +172,39 @@ pub struct SmartWatch {
     pub kinds: Vec<String>,
     pub running: bool,
 }
+
+/// Nội dung đang xem qua một link chia sẻ (Chế độ Link). Chỉ đọc.
+#[derive(Clone, Debug)]
+pub struct LinkSession {
+    pub url: String,
+    /// Tên hiển thị của gốc (thư mục được chia sẻ hoặc tên tệp).
+    pub title: String,
+    pub items: Vec<DriveItem>,
+    /// Chuỗi id thư mục đang mở trong cây của link (rỗng = gốc).
+    pub path: Vec<u32>,
+}
+
+impl LinkSession {
+    pub fn children(&self, parent: Option<u32>) -> Vec<&DriveItem> {
+        self.items.iter().filter(|i| i.parent == parent).collect()
+    }
+
+    pub fn item(&self, id: u32) -> Option<&DriveItem> {
+        self.items.iter().find(|i| i.id == id)
+    }
+
+    /// Tổng dung lượng các tệp bên trong một thư mục của link (đệ quy).
+    pub fn folder_size(&self, id: u32) -> u64 {
+        let mut total = 0u64;
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            for item in self.items.iter().filter(|i| i.parent == Some(current)) {
+                match item.size {
+                    Some(size) => total += size,
+                    None => stack.push(item.id),
+                }
+            }
+        }
+        total
+    }
+}

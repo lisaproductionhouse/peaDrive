@@ -28,6 +28,9 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if kind == PaneKind::Drive && self.link_mode {
+            return;
+        }
         let lang = self.lang;
         let submit: NameSubmit = Rc::new(
             move |this: &mut PeaDriveApp,
@@ -40,6 +43,7 @@ impl PeaDriveApp {
             window,
             cx,
             t(lang, Key::NewFolder).to_string(),
+            None,
             t(lang, Key::Create),
             t(lang, Key::Cancel),
             t(lang, Key::DefaultFolderName).to_string(),
@@ -85,6 +89,9 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if kind == PaneKind::Drive && self.link_mode {
+            return;
+        }
         let lang = self.lang;
         let rows = self.selected_rows(kind, cx);
         let Some(row) = rows.first() else {
@@ -106,6 +113,7 @@ impl PeaDriveApp {
             window,
             cx,
             t(lang, Key::Rename).to_string(),
+            None,
             t(lang, Key::Save),
             t(lang, Key::Cancel),
             current,
@@ -166,6 +174,9 @@ impl PeaDriveApp {
     // ── Chia sẻ link ──────────────────────────────────────────────────────
 
     pub(crate) fn action_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode {
+            return;
+        }
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() || rows.iter().any(|r| !r.can_modify) {
             return;
@@ -180,6 +191,9 @@ impl PeaDriveApp {
     // ── Thùng rác ─────────────────────────────────────────────────────────
 
     pub(crate) fn action_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode {
+            return;
+        }
         let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() || rows.iter().any(|r| !r.can_modify) {
@@ -213,6 +227,9 @@ impl PeaDriveApp {
     }
 
     pub(crate) fn action_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode {
+            return;
+        }
         let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() {
@@ -227,6 +244,9 @@ impl PeaDriveApp {
     }
 
     pub(crate) fn action_delete_forever(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode {
+            return;
+        }
         let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() {
@@ -268,10 +288,10 @@ impl PeaDriveApp {
         if rows.is_empty() {
             return;
         }
-        let account = self.data.accounts[self.active_account].email.clone();
+        let account = self.data.active_account().email.clone();
         for row in &rows {
             let total = if row.is_folder() {
-                self.data.folder_size(row.id)
+                self.drive_folder_total(row.id)
             } else {
                 row.size.unwrap_or(0)
             };
@@ -284,12 +304,15 @@ impl PeaDriveApp {
 
     /// Tải các mục đang chọn ở khung Máy tính lên thư mục Drive đang mở.
     pub(crate) fn action_upload_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.drive_area_is_editable() {
+            return;
+        }
         let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Local, cx);
         if rows.is_empty() {
             return;
         }
-        let account = self.data.accounts[self.active_account].email.clone();
+        let account = self.data.active_account().email.clone();
         for row in &rows {
             let total = if row.is_folder() {
                 self.data.local_folder_size(row.id)
@@ -303,7 +326,7 @@ impl PeaDriveApp {
         cx.notify();
     }
 
-    fn enqueue(&mut self, name: String, direction: Direction, account: String, total: u64) {
+    pub(crate) fn enqueue(&mut self, name: String, direction: Direction, account: String, total: u64) {
         let id = self.data.next_task_id();
         self.data.tasks.push(TransferTask {
             id,
@@ -401,9 +424,51 @@ impl PeaDriveApp {
         true
     }
 
-    /// Khu vực nào cho phép tạo thư mục / tải lên từ khung Drive.
+    /// Khung Drive có cho tạo thư mục / tải lên không? Không ở Chế độ Link và đang ở "Drive của tôi".
     pub(crate) fn drive_area_is_editable(&self) -> bool {
-        self.area == DriveArea::MyDrive
+        !self.link_mode && self.area == DriveArea::MyDrive
+    }
+
+    /// Tổng dung lượng một thư mục của khung Drive (nội dung link hoặc Drive của tài khoản).
+    pub(crate) fn drive_folder_total(&self, id: u32) -> u64 {
+        match &self.link {
+            Some(link) => link.folder_size(id),
+            None => self.data.folder_size(id),
+        }
+    }
+
+    /// Dọn sạch thùng rác (xác nhận trước).
+    pub(crate) fn action_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode {
+            return;
+        }
+        let lang = self.lang;
+        let ids = self.data.trashed_ids();
+        if ids.is_empty() {
+            return;
+        }
+
+        let on_ok: ConfirmFn = Rc::new(
+            move |this: &mut PeaDriveApp,
+                  window: &mut Window,
+                  cx: &mut Context<PeaDriveApp>| {
+                this.data.delete_drive_items(&ids);
+                this.drive_list.selected.clear();
+                let message = t(this.lang, Key::ToastTrashEmptied);
+                window.push_notification(Notification::success(message), cx);
+                cx.notify();
+            },
+        );
+        self.open_confirm_dialog(
+            window,
+            cx,
+            t(lang, Key::ConfirmEmptyTitle).to_string(),
+            t(lang, Key::ConfirmDeleteDesc).to_string(),
+            t(lang, Key::EmptyTrash),
+            t(lang, Key::Cancel),
+            true,
+            on_ok,
+        );
     }
 }
 

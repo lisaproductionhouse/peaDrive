@@ -18,7 +18,10 @@ src/
 │   ├── mod.rs       PeaDriveApp: state UI, dữ liệu hiển thị (rows), render gốc
 │   ├── nav.rs       vào / ra thư mục, breadcrumb, đổi khu vực, đổi ổ đĩa
 │   ├── select.rs    chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc
-│   └── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
+│   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
+│   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
+│   ├── link.rs      Chế độ Link: dán link, mở, thoát
+│   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
 ├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
 ├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
 ├── i18n.rs          EN / VI / ZH  (thêm chuỗi: Key + một dòng trong t())
@@ -36,12 +39,36 @@ src/
     ├── drive_pane.rs   khung Google Drive (đường dẫn, thao tác)
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách
+    ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
+    ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
     └── status_bar.rs   thanh trạng thái đáy
 ```
 
 ## Nhật ký thay đổi
+
+**Phần 4 - kéo-thả**
+- Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
+  Khi kéo ngang qua: lớp phủ viền + nền nhạt + dòng "Thả để tải lên “tên thư mục”"; nơi không nhận được
+  (Chế độ Link, khu vực không phải "Drive của tôi") thì đổi sang màu cảnh báo kèm lý do.
+- Chế độ 2 cột: kéo các mục đã chọn qua lại giữa khung Drive và khung Máy tính (Drive -> Máy tính = tải xuống,
+  Máy tính -> Drive = tải lên). Hình xem trước đi theo con trỏ ("tên tệp" hoặc "N mục"); thả lên dòng thư mục
+  hoặc lên cả khung. Mục trong thùng rác không kéo được.
+- Kéo cả nhóm: nhấn vào một dòng đang nằm trong vùng chọn nhiều dòng thì giữ nguyên vùng chọn để kéo;
+  chỉ nhấp (không kéo) mới thu về một dòng.
+- Nút "Tải lên" và "Tải thư mục lên" mở hộp thoại chọn của hệ điều hành, đi chung luồng với thả tệp.
+  (Tách hai nút vì trên Windows hộp thoại không chọn lẫn tệp và thư mục.)
+
+**Phần 3 - đa tài khoản, Chế độ Link, hoàn thiện khu vực Drive**
+- Menu tài khoản (bấm chip ở header): chuyển nhanh, thêm tài khoản (đăng nhập giả lập, kiểm tra email / trùng),
+  gỡ tài khoản (xác nhận; luôn giữ ít nhất một; gỡ tài khoản đang dùng thì tự chuyển sang tài khoản kề).
+  Mỗi tài khoản có cây Drive riêng; đổi tài khoản đưa khung Drive về gốc, thanh dung lượng đổi theo.
+- Chế độ Link (nút "Link" ở header): ô dán link + nút Mở / Enter; xem được thư mục hoặc tệp của link, vào / ra
+  thư mục, tải xuống. Mọi thao tác sửa / tải lên bị ẩn hoặc khóa (kể cả nút "Tải lên Drive" ở khung Máy tính);
+  chọn một khu vực ở cột trái sẽ tự thoát chế độ này.
+- Thùng rác: dải thông báo 30 ngày + nút "Dọn sạch thùng rác" (xác nhận). Bộ nhớ: dải dung lượng + "tệp lớn nhất trước".
+- Sửa `Dialog::footer`: nhận một phần tử (không phải closure như ví dụ cũ trong tài liệu), xem `dialogs.rs`.
 
 **Phần 2 - duyệt & thao tác file**
 - Cây thư mục thật trên mock cho cả Drive và Máy tính: nhấp đúp để vào, nút Back, breadcrumb bấm được
@@ -66,9 +93,9 @@ src/
 | Phần | Nội dung | Trạng thái |
 |---|---|---|
 | 1 | Cấu trúc dự án + khung giao diện chính + mock data | xong (đã build) |
-| 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong |
-| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | |
-| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | |
+| 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
+| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đang chờ xác nhận build) |
+| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong |
 | 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | |
 | 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | |
 | 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | |
@@ -78,6 +105,9 @@ src/
 
 - Bấm chip tài khoản: xoay vòng tài khoản (Phần 3 thay bằng popup).
 - Bấm chấm kết nối: đổi giữa sẵn sàng / mất kết nối để xem giao diện (chỉ để thử).
-- Nút Tải lên của khung Drive chưa có hành động (Phần 4: hộp thoại chọn tệp + kéo-thả dùng chung luồng tải lên).
+- Tải lên / thả tệp / kéo giữa hai khung chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật,
+  duyệt tối đa 20.000 mục mỗi thư mục); Phần 5 làm hàng đợi chạy thật.
 - "Chọn tệp .txt…" giả lập việc chọn tệp bằng vài tên đang hiển thị + một tên không tồn tại; bản thật mở hộp thoại hệ điều hành.
 - Tải xuống / Tải lên chỉ thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
+- Thêm tài khoản coi như Google đã xác thực xong; link được nhận dạng bằng mẫu URL rồi sinh nội dung giả
+  (bản thật: OAuth qua trình duyệt, gọi Drive API theo id trong link và báo lỗi quyền truy cập).

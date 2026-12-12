@@ -247,3 +247,28 @@ pub fn action_button(
         button.label(label)
     }
 }
+
+// ── Ảnh đại diện tài khoản ────────────────────────────────────────────────
+
+/// Hình tròn chứa chữ cái đầu của tên, màu nền suy ra từ id tài khoản (mỗi tài khoản một màu cố định).
+pub fn account_avatar(pal: Palette, name: &str, id: u32, size: f32) -> Div {
+    let initial: String = name
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default();
+    let hue = (id as f32 * 0.19 + 0.08) % 1.0;
+    let lightness = if pal.dark { 0.42 } else { 0.48 };
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(hsla(hue, 0.55, lightness, 1.0))
+        .text_color(hsla(0., 0., 1., 1.))
+        .text_size(px(size * 0.45))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(initial)
+}

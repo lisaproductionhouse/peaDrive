@@ -145,4 +145,8 @@ pub struct ListState {
     /// Mốc cho chọn dải bằng Shift.
     pub anchor: Option<u32>,
     pub sort: SortSpec,
+    /// Nhấn chuột vào một dòng đang nằm trong vùng chọn nhiều dòng thì chưa thu vùng chọn ngay
+    /// (còn phải kéo được cả nhóm). Nếu rốt cuộc chỉ là nhấp (không kéo) thì `row_click`
+    /// mới thu vùng chọn về đúng dòng này.
+    pub collapse_on_click: Option<u32>,
 }

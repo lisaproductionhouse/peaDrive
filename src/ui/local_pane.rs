@@ -13,6 +13,7 @@ use crate::format::format_size;
 use crate::i18n::{Key, free_of, items, t, tf};
 use crate::rows::Row;
 use crate::state::PaneKind;
+use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{Crumb, action_button, breadcrumb, pane_title, progress_bar};
@@ -42,7 +43,13 @@ impl PeaDriveApp {
                 .child(self.list_tools_bar(pal, kind, !rows.is_empty(), cx))
                 .child(self.render_list(pal, kind, &rows, cx));
         }
-        pane.into_any_element()
+        pane
+            // Thả các mục kéo từ khung Drive vào đây = tải xuống về thư mục đang mở.
+            .on_drop(cx.listener(|this, payload: &DragPayload, window, cx| {
+                this.drop_internal(payload, PaneKind::Local, None, window, cx);
+            }))
+            .child(self.drop_overlay(pal, PaneKind::Local))
+            .into_any_element()
     }
 
     /// Dòng 1: Quay lại + lối tắt "Ổ đĩa" + breadcrumb bấm được + số mục.
