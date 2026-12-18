@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::models::{
     Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume, Owner,
-    SmartWatch, TaskStatus, TransferTask, ext_of,
+    QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
 };
 use crate::state::DriveArea;
 
@@ -699,6 +699,29 @@ impl MockData {
             .count()
     }
 
+    /// Số tác vụ chưa kết thúc (không tính Hoàn tất / Đã hủy) - hiện trên nút "Hàng đợi".
+    pub fn pending_count(&self) -> usize {
+        self.tasks
+            .iter()
+            .filter(|t| !matches!(t.status, TaskStatus::Done | TaskStatus::Canceled))
+            .count()
+    }
+
+    pub fn queue_counts(&self) -> QueueCounts {
+        let mut c = QueueCounts::default();
+        for t in &self.tasks {
+            match t.status {
+                TaskStatus::Running => c.running += 1,
+                TaskStatus::Queued => c.queued += 1,
+                TaskStatus::Paused => c.paused += 1,
+                TaskStatus::Failed(_) => c.failed += 1,
+                TaskStatus::Done => c.done += 1,
+                TaskStatus::Canceled => c.canceled += 1,
+            }
+        }
+        c
+    }
+
     /// (tốc độ tải xuống, tốc độ tải lên) tổng, byte/giây.
     pub fn speeds(&self) -> (u64, u64) {
         let mut down = 0u64;
@@ -712,6 +735,127 @@ impl MockData {
             }
         }
         (down, up)
+    }
+
+    fn task_mut(&mut self, id: u32) -> Option<&mut TransferTask> {
+        self.tasks.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Tạm dừng một tác vụ đang chạy / đang chờ.
+    pub fn pause_task(&mut self, id: u32) {
+        if let Some(t) = self.task_mut(id) {
+            if matches!(t.status, TaskStatus::Running | TaskStatus::Queued) {
+                t.status = TaskStatus::Paused;
+                t.speed = 0;
+            }
+        }
+    }
+
+    /// Tiếp tục: quay lại hàng chờ (bộ xếp lịch sẽ cho chạy khi còn chỗ).
+    pub fn resume_task(&mut self, id: u32) {
+        if let Some(t) = self.task_mut(id) {
+            if t.status == TaskStatus::Paused {
+                t.status = TaskStatus::Queued;
+            }
+        }
+    }
+
+    /// Thử lại: tác vụ lỗi làm tiếp từ chỗ dừng; tác vụ đã hủy làm lại từ đầu.
+    pub fn retry_task(&mut self, id: u32) {
+        if let Some(t) = self.task_mut(id) {
+            match t.status {
+                TaskStatus::Failed(_) => t.status = TaskStatus::Queued,
+                TaskStatus::Canceled => {
+                    t.done = 0;
+                    t.status = TaskStatus::Queued;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn cancel_task(&mut self, id: u32) {
+        if let Some(t) = self.task_mut(id) {
+            if !matches!(t.status, TaskStatus::Done | TaskStatus::Canceled) {
+                t.status = TaskStatus::Canceled;
+                t.speed = 0;
+            }
+        }
+    }
+
+    pub fn pause_all(&mut self) {
+        for t in &mut self.tasks {
+            if matches!(t.status, TaskStatus::Running | TaskStatus::Queued) {
+                t.status = TaskStatus::Paused;
+                t.speed = 0;
+            }
+        }
+    }
+
+    pub fn resume_all(&mut self) {
+        for t in &mut self.tasks {
+            if t.status == TaskStatus::Paused {
+                t.status = TaskStatus::Queued;
+            }
+        }
+    }
+
+    /// Dọn các tác vụ đã xong (Hoàn tất / Đã hủy). Trả về số tác vụ đã dọn.
+    pub fn clear_finished(&mut self) -> usize {
+        let before = self.tasks.len();
+        self.tasks
+            .retain(|t| !matches!(t.status, TaskStatus::Done | TaskStatus::Canceled));
+        before - self.tasks.len()
+    }
+
+    /// Bước mô phỏng tiến trình (MOCK - bản thật nhận tiến độ từ bộ truyền tải):
+    /// tăng `done` của các tác vụ đang chạy theo tốc độ dao động, đánh dấu hoàn tất, rồi cho các tác vụ
+    /// đang chờ chạy nếu còn chỗ (tối đa `max_parallel`). Trả về `true` nếu có gì thay đổi.
+    pub fn tick_transfers(&mut self, dt: f32, max_parallel: usize, rng: &mut SimRng) -> bool {
+        let mut changed = false;
+
+        for t in self
+            .tasks
+            .iter_mut()
+            .filter(|t| t.status == TaskStatus::Running)
+        {
+            let target = (6.0 + rng.next_f32() * 30.0) * MIB as f32; // 6..36 MiB/s
+            let current = t.speed as f32;
+            let speed = if current <= 0.0 {
+                target
+            } else {
+                current * 0.7 + target * 0.3
+            };
+            t.speed = speed as u64;
+            t.done = (t.done + (speed * dt) as u64).min(t.total);
+            if t.done >= t.total {
+                t.status = TaskStatus::Done;
+                t.speed = 0;
+            }
+            changed = true;
+        }
+
+        let mut running = self
+            .tasks
+            .iter()
+            .filter(|t| t.status == TaskStatus::Running)
+            .count();
+        for t in self.tasks.iter_mut() {
+            if running >= max_parallel {
+                break;
+            }
+            if t.status == TaskStatus::Queued {
+                if t.done >= t.total {
+                    t.status = TaskStatus::Done; // tác vụ rỗng (thư mục trống...) xong ngay
+                } else {
+                    t.status = TaskStatus::Running;
+                    t.speed = ((6.0 + rng.next_f32() * 30.0) * MIB as f32) as u64;
+                    running += 1;
+                }
+                changed = true;
+            }
+        }
+        changed
     }
 }
 
@@ -849,5 +993,24 @@ fn mock_link_content(url: &str, is_folder: bool, token: &str) -> LinkSession {
             items: vec![by(dfile(50_001, None, name, gib(2.4), "2026-12-04 18:20"))],
             path: Vec::new(),
         }
+    }
+}
+
+/// Bộ sinh số giả ngẫu nhiên nhỏ (xorshift64) cho phần mô phỏng, khỏi phải thêm crate `rand`.
+pub struct SimRng(u64);
+
+impl SimRng {
+    pub fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+
+    /// Số thực trong [0, 1).
+    pub fn next_f32(&mut self) -> f32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        ((x >> 40) as f32) / ((1u64 << 24) as f32)
     }
 }

@@ -18,7 +18,8 @@ impl PeaDriveApp {
         let lang = self.lang;
         let dual = self.layout.is_dual();
         let email = self.data.active_account().email.clone();
-        let task_count = self.data.tasks.len();
+        // Số tác vụ chưa kết thúc (không tính Hoàn tất / Đã hủy).
+        let task_count = self.data.pending_count();
 
         let brand = h_flex()
             .gap_2()

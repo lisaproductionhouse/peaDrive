@@ -76,3 +76,17 @@ pub fn link_mode() -> Icon {
 pub fn lock() -> Icon {
     Icon::new(Lucide::Lock)
 }
+
+// Hàng đợi
+pub fn pause() -> Icon {
+    Icon::new(Lucide::Pause)
+}
+pub fn play() -> Icon {
+    Icon::new(Lucide::Play)
+}
+pub fn retry() -> Icon {
+    Icon::new(Lucide::RotateCw)
+}
+pub fn eraser() -> Icon {
+    Icon::new(Lucide::Eraser)
+}

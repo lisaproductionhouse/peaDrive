@@ -1,0 +1,85 @@
+//! Hàng đợi truyền tải: điều khiển chung, thao tác từng tác vụ và bộ mô phỏng tiến trình.
+//!
+//! MOCK: `start_transfer_simulation` giả lập bộ truyền tải bằng một vòng lặp định kỳ làm các tác vụ
+//! đang chạy tiến dần (xem `MockData::tick_transfers`). Bản thật thay bằng tiến độ nhận từ bộ truyền
+//! tải; các hàm `task_*` / `queue_*` chuyển thành lệnh gửi cho bộ truyền tải đó.
+
+use std::time::Duration;
+
+use gpui_kit::*;
+
+use super::PeaDriveApp;
+
+/// Chu kỳ mô phỏng và khoảng thời gian (giây) mỗi chu kỳ đại diện.
+const SIM_TICK: Duration = Duration::from_millis(250);
+const SIM_DT: f32 = 0.25;
+
+impl PeaDriveApp {
+    /// Chạy nền suốt vòng đời cửa sổ; tự thoát khi cửa sổ (entity) đã đóng.
+    pub(crate) fn start_transfer_simulation(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SIM_TICK).await;
+                if this.update(cx, |this, cx| this.tick_transfers(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Một bước mô phỏng; chỉ vẽ lại khi có tác vụ thay đổi (không tốn gì khi hàng đợi rảnh).
+    fn tick_transfers(&mut self, cx: &mut Context<Self>) {
+        let max_parallel = self.settings.parallel_files.max(1) as usize;
+        if self
+            .data
+            .tick_transfers(SIM_DT, max_parallel, &mut self.sim_rng)
+        {
+            cx.notify();
+        }
+    }
+
+    // ── Điều khiển chung ──────────────────────────────────────────────────
+
+    pub(crate) fn toggle_queue(&mut self, cx: &mut Context<Self>) {
+        self.queue_open = !self.queue_open;
+        cx.notify();
+    }
+
+    pub(crate) fn queue_pause_all(&mut self, cx: &mut Context<Self>) {
+        self.data.pause_all();
+        cx.notify();
+    }
+
+    pub(crate) fn queue_resume_all(&mut self, cx: &mut Context<Self>) {
+        self.data.resume_all();
+        cx.notify();
+    }
+
+    pub(crate) fn queue_clear_finished(&mut self, cx: &mut Context<Self>) {
+        self.data.clear_finished();
+        cx.notify();
+    }
+
+    // ── Từng tác vụ ───────────────────────────────────────────────────────
+
+    pub(crate) fn task_pause(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.data.pause_task(id);
+        cx.notify();
+    }
+
+    pub(crate) fn task_resume(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.data.resume_task(id);
+        cx.notify();
+    }
+
+    pub(crate) fn task_retry(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.data.retry_task(id);
+        cx.notify();
+    }
+
+    pub(crate) fn task_cancel(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.data.cancel_task(id);
+        cx.notify();
+    }
+}

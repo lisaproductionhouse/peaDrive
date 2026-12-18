@@ -36,3 +36,15 @@ pub fn format_percent(fraction: f32) -> String {
 pub fn app_version() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
+
+/// Thời gian còn lại: `2:14` hoặc `1:02:10`.
+pub fn format_eta(seconds: u64) -> String {
+    let h = seconds / 3600;
+    let m = (seconds % 3600) / 60;
+    let s = seconds % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}

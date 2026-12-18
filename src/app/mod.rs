@@ -6,6 +6,7 @@
 //! * `actions.rs`  - thao tác file trên dữ liệu giả lập (tạo, đổi tên, xóa, tải...).
 //! * `accounts.rs` - đa tài khoản: chuyển, thêm, gỡ.
 //! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
+//! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình.
 //! * `dnd.rs`      - kéo-thả: thả tệp từ hệ điều hành vào Drive, kéo các mục giữa hai khung.
 //!
 //! Từng vùng màn hình nằm trong `ui/*.rs` dưới dạng `impl PeaDriveApp { fn render_xxx(...) }`.
@@ -15,16 +16,19 @@ mod actions;
 mod dnd;
 mod link;
 mod nav;
+mod queue;
 mod select;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::data::{LinkSession, MockData, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME};
+use crate::data::{
+    LinkSession, MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME,
+};
 use crate::i18n::{Key, Lang, t};
 use crate::rows::{Row, sort_rows};
-use crate::state::{Connection, DriveArea, LayoutMode, ListState, PaneKind};
+use crate::state::{AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind};
 use crate::ui::palette::Palette;
 
 pub struct PeaDriveApp {
@@ -58,6 +62,10 @@ pub struct PeaDriveApp {
     // ── Hàng đợi / kết nối ──
     pub(crate) queue_open: bool,
     pub(crate) connection: Connection,
+    /// Thông số hiệu năng (Modal Cài đặt - Phần 7). Hàng đợi đã dùng `parallel_files`.
+    pub(crate) settings: AppSettings,
+    /// Bộ sinh số cho phần mô phỏng tiến trình.
+    pub(crate) sim_rng: SimRng,
     // ── Dữ liệu (giả lập) ──
     pub(crate) data: MockData,
     // ── Ô tìm kiếm ──
@@ -71,6 +79,7 @@ impl PeaDriveApp {
         let drive_search = Self::make_search_input(window, cx, lang, String::new());
         let local_search = Self::make_search_input(window, cx, lang, String::new());
         let (link_input, link_sub) = Self::make_link_input(window, cx, lang, String::new());
+        Self::start_transfer_simulation(cx);
         Self {
             lang,
             dark: true,
@@ -91,6 +100,8 @@ impl PeaDriveApp {
             local_list: ListState::default(),
             queue_open: false,
             connection: Connection::Ready,
+            settings: AppSettings::default(),
+            sim_rng: SimRng::new(0x9E37_79B9_7F4A_7C15),
             data: MockData::new(),
             drive_search,
             local_search,

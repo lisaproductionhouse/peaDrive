@@ -150,3 +150,27 @@ pub struct ListState {
     /// mới thu vùng chọn về đúng dòng này.
     pub collapse_on_click: Option<u32>,
 }
+
+/// Bốn thông số hiệu năng (Modal Cài đặt - Phần 7 sẽ cho sửa). Hàng đợi đã dùng `parallel_files`.
+#[derive(Clone, Debug)]
+pub struct AppSettings {
+    /// Số luồng (worker) tải cho mỗi tệp.
+    pub workers_per_file: u32,
+    /// Kích thước mỗi khúc (chunk), MiB.
+    pub chunk_mib: u32,
+    /// Bộ đệm vòng (ring buffer), MiB.
+    pub ring_buffer_mib: u32,
+    /// Số tệp truyền song song.
+    pub parallel_files: u32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            workers_per_file: 4,
+            chunk_mib: 16,
+            ring_buffer_mib: 64,
+            parallel_files: 3,
+        }
+    }
+}

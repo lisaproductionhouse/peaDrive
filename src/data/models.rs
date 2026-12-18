@@ -138,6 +138,7 @@ pub enum TaskStatus {
     Done,
     /// Lý do lỗi.
     Failed(String),
+    Canceled,
 }
 
 /// Một tác vụ trong hàng đợi truyền tải.
@@ -207,4 +208,15 @@ impl LinkSession {
         }
         total
     }
+}
+
+/// Số tác vụ theo từng trạng thái (cho dòng tóm tắt và việc bật / tắt nút điều khiển chung).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QueueCounts {
+    pub running: usize,
+    pub queued: usize,
+    pub paused: usize,
+    pub failed: usize,
+    pub done: usize,
+    pub canceled: usize,
 }

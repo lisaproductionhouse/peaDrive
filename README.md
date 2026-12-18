@@ -21,6 +21,7 @@ src/
 │   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
 │   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
 │   ├── link.rs      Chế độ Link: dán link, mở, thoát
+│   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
 │   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
 ├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
 ├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
@@ -47,6 +48,17 @@ src/
 ```
 
 ## Nhật ký thay đổi
+
+**Phần 5 - hàng đợi truyền tải**
+- Thanh đầu panel: tiêu đề + tóm tắt theo trạng thái ("2 đang chạy · 1 đang chờ · 1 lỗi") và điều khiển chung
+  **Tạm dừng tất cả / Tiếp tục tất cả / Dọn danh sách đã xong** (tự mờ khi không có gì để làm).
+- Mỗi tác vụ hai dòng: chiều truyền tải, tên tệp, `tài khoản · đã truyền / tổng`, thanh tiến trình + %, tốc độ,
+  trạng thái chi tiết (thời gian còn lại khi đang chạy, lý do khi lỗi - rê chuột xem đủ) và nút theo trạng thái:
+  Tạm dừng / Tiếp tục / Thử lại / Hủy.
+- Số nhảy liên tục (%, tốc độ, dung lượng) dùng font đơn cách của theme trong ô có bề rộng cố định => không xô layout.
+- Bộ mô phỏng (MOCK) chạy mỗi 250 ms: tác vụ đang chạy tiến dần với tốc độ dao động, xong thì chuyển Hoàn tất, các tác vụ
+  đang chờ tự chạy khi còn chỗ (tối đa `settings.parallel_files`, mặc định 3 - Phần 7 cho sửa). Rảnh thì không vẽ lại.
+- Nút "Hàng đợi (n)" ở header đếm tác vụ chưa kết thúc.
 
 **Phần 4 - kéo-thả**
 - Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
@@ -94,9 +106,9 @@ src/
 |---|---|---|
 | 1 | Cấu trúc dự án + khung giao diện chính + mock data | xong (đã build) |
 | 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
-| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đang chờ xác nhận build) |
-| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong |
-| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | |
+| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đã build) |
+| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
+| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong |
 | 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | |
 | 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | |
 | 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | |
@@ -106,7 +118,8 @@ src/
 - Bấm chip tài khoản: xoay vòng tài khoản (Phần 3 thay bằng popup).
 - Bấm chấm kết nối: đổi giữa sẵn sàng / mất kết nối để xem giao diện (chỉ để thử).
 - Tải lên / thả tệp / kéo giữa hai khung chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật,
-  duyệt tối đa 20.000 mục mỗi thư mục); Phần 5 làm hàng đợi chạy thật.
+  duyệt tối đa 20.000 mục mỗi thư mục). Hàng đợi chạy bằng bộ mô phỏng (`MockData::tick_transfers`):
+  bản thật nhận tiến độ từ bộ truyền tải, các hàm `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
 - "Chọn tệp .txt…" giả lập việc chọn tệp bằng vài tên đang hiển thị + một tên không tồn tại; bản thật mở hộp thoại hệ điều hành.
 - Tải xuống / Tải lên chỉ thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
 - Thêm tài khoản coi như Google đã xác thực xong; link được nhận dạng bằng mẫu URL rồi sinh nội dung giả

@@ -168,6 +168,14 @@ pub enum Key {
     DropBlockedArea,
     DropNeedFolder,
     UploadFolder,
+    // Hàng đợi
+    StatusCanceled,
+    PauseAll,
+    ResumeAll,
+    ClearFinished,
+    TaskPause,
+    TaskResume,
+    TaskRetry,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -460,6 +468,19 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "请先打开一个文件夹",
         ],
         Key::UploadFolder => ["Upload folder", "Tải thư mục lên", "上传文件夹"],
+
+        // ── Hàng đợi ─────────────────────────────────────────────────
+        Key::StatusCanceled => ["Canceled", "Đã hủy", "已取消"],
+        Key::PauseAll => ["Pause all", "Tạm dừng tất cả", "全部暂停"],
+        Key::ResumeAll => ["Resume all", "Tiếp tục tất cả", "全部继续"],
+        Key::ClearFinished => [
+            "Clear completed",
+            "Dọn danh sách đã xong",
+            "清除已完成",
+        ],
+        Key::TaskPause => ["Pause", "Tạm dừng", "暂停"],
+        Key::TaskResume => ["Resume", "Tiếp tục", "继续"],
+        Key::TaskRetry => ["Retry", "Thử lại", "重试"],
     };
     row[lang.index()]
 }
@@ -540,5 +561,36 @@ pub fn queued_to(lang: Lang, count: &str, dest: &str) -> String {
         Lang::En => format!("Added {count} to the queue → “{dest}”"),
         Lang::Vi => format!("Đã thêm {count} vào hàng đợi → “{dest}”"),
         Lang::Zh => format!("已将 {count} 加入队列 → “{dest}”"),
+    }
+}
+
+/// "2 đang chạy · 1 đang chờ · 1 lỗi" (chỉ gồm các nhóm khác 0).
+pub fn queue_summary(
+    lang: Lang,
+    running: usize,
+    queued: usize,
+    paused: usize,
+    failed: usize,
+) -> String {
+    let groups: [(usize, [&str; 3]); 4] = [
+        (running, ["running", "đang chạy", "进行中"]),
+        (queued, ["waiting", "đang chờ", "排队中"]),
+        (paused, ["paused", "tạm dừng", "已暂停"]),
+        (failed, ["failed", "lỗi", "失败"]),
+    ];
+    groups
+        .iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, words)| format!("{} {}", count, words[lang.index()]))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// "còn 2:14"
+pub fn eta_left(lang: Lang, eta: &str) -> String {
+    match lang {
+        Lang::En => format!("{eta} left"),
+        Lang::Vi => format!("còn {eta}"),
+        Lang::Zh => format!("剩余 {eta}"),
     }
 }
