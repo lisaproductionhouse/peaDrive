@@ -169,9 +169,32 @@ impl TransferTask {
 /// Một thư mục đang được Smart Upload theo dõi.
 #[derive(Clone, Debug)]
 pub struct SmartWatch {
+    pub id: u32,
+    /// Thư mục nguồn trên máy.
     pub path: String,
+    /// Đuôi tệp được theo dõi, viết hoa (MP4, ARW...).
     pub kinds: Vec<String>,
+    /// Nơi đến trên Drive, dạng "Drive của tôi › Footage 2026".
+    pub dest_label: String,
+    /// Email tài khoản đã bật theo dõi (các tác vụ tải lên dùng tài khoản này).
+    pub account: String,
     pub running: bool,
+    /// Số tệp mới đã phát hiện (và đưa vào hàng đợi).
+    pub detected: u32,
+    pub last_file: Option<String>,
+    /// Giây kể từ lần phát hiện gần nhất.
+    pub since_last: f32,
+    /// MOCK: giây còn lại tới lần "phát hiện tệp mới" kế tiếp.
+    pub next_in: f32,
+}
+
+/// Cấu hình người dùng chọn trong modal Smart Upload.
+#[derive(Clone, Debug)]
+pub struct SmartConfig {
+    /// Thư mục nguồn (None = chưa chọn).
+    pub source: Option<String>,
+    /// Các đuôi tệp đã chọn (chuẩn hóa, viết hoa, không trùng).
+    pub kinds: Vec<String>,
 }
 
 /// Nội dung đang xem qua một link chia sẻ (Chế độ Link). Chỉ đọc.

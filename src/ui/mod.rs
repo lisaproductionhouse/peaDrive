@@ -14,4 +14,6 @@ mod header;
 mod local_pane;
 mod nav;
 mod queue_panel;
+mod smart_form;
+mod smart_menu;
 mod status_bar;

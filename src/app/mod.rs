@@ -7,6 +7,7 @@
 //! * `accounts.rs` - đa tài khoản: chuyển, thêm, gỡ.
 //! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
 //! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình.
+//! * `smart.rs`    - Smart Upload: bật / dừng theo dõi thư mục.
 //! * `dnd.rs`      - kéo-thả: thả tệp từ hệ điều hành vào Drive, kéo các mục giữa hai khung.
 //!
 //! Từng vùng màn hình nằm trong `ui/*.rs` dưới dạng `impl PeaDriveApp { fn render_xxx(...) }`.
@@ -18,6 +19,7 @@ mod link;
 mod nav;
 mod queue;
 mod select;
+mod smart;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
@@ -46,6 +48,8 @@ pub struct PeaDriveApp {
     pub(crate) drive_list: ListState,
     /// Menu chuyển / thêm / gỡ tài khoản đang mở?
     pub(crate) account_menu_open: bool,
+    /// Menu các thư mục Smart Upload đang theo dõi đang mở?
+    pub(crate) smart_menu_open: bool,
     // ── Chế độ Link ──
     /// Đang ở Chế độ Link (hiện ô dán link, khóa thao tác sửa / tải lên).
     pub(crate) link_mode: bool,
@@ -90,6 +94,7 @@ impl PeaDriveApp {
             owned_only: false,
             drive_list: ListState::default(),
             account_menu_open: false,
+            smart_menu_open: false,
             link_mode: false,
             link: None,
             link_input,
@@ -330,6 +335,9 @@ impl Render for PeaDriveApp {
         // Lớp phủ: menu tài khoản (vẽ sau cùng nên nằm trên mọi thứ khác trừ hộp thoại).
         if self.account_menu_open {
             root = root.child(self.render_account_menu(pal, cx));
+        }
+        if self.smart_menu_open {
+            root = root.child(self.render_smart_menu(pal, cx));
         }
         root
     }

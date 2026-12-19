@@ -176,6 +176,27 @@ pub enum Key {
     TaskPause,
     TaskResume,
     TaskRetry,
+    // Smart Upload
+    SmartUpload,
+    TipSmartUpload,
+    SmartDesc,
+    SmartSource,
+    SmartNoSource,
+    SmartChoose,
+    SmartFormats,
+    SmartVideo,
+    SmartPhoto,
+    SmartOther,
+    SmartCustomPlaceholder,
+    SmartStart,
+    SmartMenuTitle,
+    SmartStop,
+    SmartStopAll,
+    SmartAddFolder,
+    SmartEmpty,
+    ErrNoSource,
+    ErrNoFormat,
+    ErrAlreadyWatching,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -481,6 +502,60 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::TaskPause => ["Pause", "Tạm dừng", "暂停"],
         Key::TaskResume => ["Resume", "Tiếp tục", "继续"],
         Key::TaskRetry => ["Retry", "Thử lại", "重试"],
+
+        // ── Smart Upload ─────────────────────────────────────────────
+        Key::SmartUpload => ["Smart Upload", "Smart Upload", "智能上传"],
+        Key::TipSmartUpload => [
+            "Auto-upload new files from a watched folder",
+            "Tự động tải lên tệp mới từ thư mục được theo dõi",
+            "自动上传被监视文件夹中的新文件",
+        ],
+        Key::SmartDesc => [
+            "peaDrive watches a folder on this computer and automatically uploads new files in the formats you choose.",
+            "peaDrive theo dõi một thư mục trên máy và tự động tải lên các tệp mới đúng định dạng bạn chọn.",
+            "peaDrive 会监视本机上的文件夹，并自动上传符合所选格式的新文件。",
+        ],
+        Key::SmartSource => [
+            "Source folder (on this computer)",
+            "Thư mục nguồn (trên máy)",
+            "源文件夹（本机）",
+        ],
+        Key::SmartNoSource => ["No folder selected", "Chưa chọn thư mục", "未选择文件夹"],
+        Key::SmartChoose => ["Choose…", "Chọn…", "选择…"],
+        Key::SmartFormats => ["File formats", "Định dạng tệp", "文件格式"],
+        Key::SmartVideo => ["Video", "Video", "视频"],
+        Key::SmartPhoto => ["Photo", "Ảnh", "照片"],
+        Key::SmartOther => ["Other", "Khác", "其他"],
+        Key::SmartCustomPlaceholder => [".braw, .r3d", ".braw, .r3d", ".braw, .r3d"],
+        Key::SmartStart => ["Start watching", "Bắt đầu theo dõi", "开始监视"],
+        Key::SmartMenuTitle => [
+            "Smart Upload · watched folders",
+            "Smart Upload · thư mục đang theo dõi",
+            "智能上传 · 监视中的文件夹",
+        ],
+        Key::SmartStop => ["Stop", "Dừng", "停止"],
+        Key::SmartStopAll => ["Stop all", "Dừng tất cả", "全部停止"],
+        Key::SmartAddFolder => ["Add folder", "Thêm thư mục", "添加文件夹"],
+        Key::SmartEmpty => [
+            "No folders are being watched",
+            "Chưa theo dõi thư mục nào",
+            "尚未监视任何文件夹",
+        ],
+        Key::ErrNoSource => [
+            "Choose a source folder first",
+            "Hãy chọn thư mục nguồn trước",
+            "请先选择源文件夹",
+        ],
+        Key::ErrNoFormat => [
+            "Select at least one file format",
+            "Chọn ít nhất một định dạng tệp",
+            "请至少选择一种文件格式",
+        ],
+        Key::ErrAlreadyWatching => [
+            "This folder is already being watched",
+            "Thư mục này đã được theo dõi",
+            "该文件夹已在监视中",
+        ],
     };
     row[lang.index()]
 }
@@ -592,5 +667,75 @@ pub fn eta_left(lang: Lang, eta: &str) -> String {
         Lang::En => format!("{eta} left"),
         Lang::Vi => format!("còn {eta}"),
         Lang::Zh => format!("剩余 {eta}"),
+    }
+}
+
+/// "Đích: Drive của tôi › Footage 2026"
+pub fn smart_dest(lang: Lang, dest: &str) -> String {
+    match lang {
+        Lang::En => format!("Destination: {dest}"),
+        Lang::Vi => format!("Đích: {dest}"),
+        Lang::Zh => format!("目标：{dest}"),
+    }
+}
+
+/// Chữ trên chỉ báo ở header: "2 thư mục".
+pub fn smart_chip(lang: Lang, count: usize) -> String {
+    match lang {
+        Lang::En => {
+            if count == 1 {
+                "1 folder".to_string()
+            } else {
+                format!("{count} folders")
+            }
+        }
+        Lang::Vi => format!("{count} thư mục"),
+        Lang::Zh => format!("{count} 个文件夹"),
+    }
+}
+
+/// Trạng thái một thư mục đang theo dõi, ví dụ "Đã phát hiện 3 tệp · mới nhất CLIP0003.MP4 (5 giây trước)".
+pub fn smart_status(lang: Lang, detected: u32, last: Option<&str>, secs: u32) -> String {
+    let when = if secs < 60 {
+        match lang {
+            Lang::En => format!("{secs}s ago"),
+            Lang::Vi => format!("{secs} giây trước"),
+            Lang::Zh => format!("{secs} 秒前"),
+        }
+    } else {
+        let m = secs / 60;
+        match lang {
+            Lang::En => format!("{m} min ago"),
+            Lang::Vi => format!("{m} phút trước"),
+            Lang::Zh => format!("{m} 分钟前"),
+        }
+    };
+    match (detected, last) {
+        (0, _) | (_, None) => match lang {
+            Lang::En => "Watching · no new files yet".to_string(),
+            Lang::Vi => "Đang theo dõi · chưa có tệp mới".to_string(),
+            Lang::Zh => "监视中 · 暂无新文件".to_string(),
+        },
+        (n, Some(name)) => match lang {
+            Lang::En => format!("{n} files detected · latest {name} ({when})"),
+            Lang::Vi => format!("Đã phát hiện {n} tệp · mới nhất {name} ({when})"),
+            Lang::Zh => format!("已发现 {n} 个文件 · 最新 {name}（{when}）"),
+        },
+    }
+}
+
+pub fn smart_started(lang: Lang, path: &str) -> String {
+    match lang {
+        Lang::En => format!("Watching “{path}”"),
+        Lang::Vi => format!("Đang theo dõi “{path}”"),
+        Lang::Zh => format!("正在监视“{path}”"),
+    }
+}
+
+pub fn smart_stopped(lang: Lang, path: &str) -> String {
+    match lang {
+        Lang::En => format!("Stopped watching “{path}”"),
+        Lang::Vi => format!("Đã dừng theo dõi “{path}”"),
+        Lang::Zh => format!("已停止监视“{path}”"),
     }
 }

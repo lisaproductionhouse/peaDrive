@@ -90,3 +90,8 @@ pub fn retry() -> Icon {
 pub fn eraser() -> Icon {
     Icon::new(Lucide::Eraser)
 }
+
+// Smart Upload
+pub fn smart() -> Icon {
+    Icon::new(Lucide::Zap)
+}

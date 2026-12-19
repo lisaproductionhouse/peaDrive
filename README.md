@@ -22,6 +22,7 @@ src/
 │   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
 │   ├── link.rs      Chế độ Link: dán link, mở, thoát
 │   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
+│   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
 │   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
 ├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
 ├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
@@ -41,6 +42,8 @@ src/
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
+    ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
+    ├── smart_menu.rs   Smart Upload: menu các thư mục đang theo dõi (trạng thái + Dừng)
     ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
@@ -48,6 +51,18 @@ src/
 ```
 
 ## Nhật ký thay đổi
+
+**Phần 6 - Smart Upload**
+- Nút "Smart Upload" ở header mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
+  bật / tắt **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
+  **đuôi tùy ý** (ví dụ `.braw, .r3d`). Dòng cuối cho biết nơi đến trên Drive: thư mục đang mở trong "Drive của tôi".
+- Kiểm tra khi bấm "Bắt đầu theo dõi": chưa chọn thư mục, chưa chọn định dạng, hoặc thư mục đã được theo dõi
+  => báo lỗi và giữ modal mở.
+- Khi có thư mục đang theo dõi, header hiện chỉ báo xanh "N thư mục". Bấm mở menu: đường dẫn (rê chuột xem đủ),
+  định dạng → nơi đến, trạng thái ("Đã phát hiện 3 tệp · mới nhất CLIP0003.MP4 (5 giây trước)"), nút **Dừng** từng
+  thư mục, **Dừng tất cả** và **Thêm thư mục**. Dừng theo dõi không hủy các tác vụ đã vào hàng đợi.
+- MOCK: mỗi vài giây "phát hiện" một tệp mới (đuôi lấy trong số đã chọn, tên kiểu `CLIP0003.MP4`, dung lượng ngẫu nhiên)
+  và đưa vào hàng đợi như một tác vụ tải lên.
 
 **Phần 5 - hàng đợi truyền tải**
 - Thanh đầu panel: tiêu đề + tóm tắt theo trạng thái ("2 đang chạy · 1 đang chờ · 1 lỗi") và điều khiển chung
@@ -108,7 +123,7 @@ src/
 | 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
 | 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đã build) |
 | 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
-| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong |
+| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong (đã build) |
 | 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | |
 | 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | |
 | 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | |
@@ -122,5 +137,7 @@ src/
   bản thật nhận tiến độ từ bộ truyền tải, các hàm `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
 - "Chọn tệp .txt…" giả lập việc chọn tệp bằng vài tên đang hiển thị + một tên không tồn tại; bản thật mở hộp thoại hệ điều hành.
 - Tải xuống / Tải lên chỉ thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
+- Smart Upload chưa theo dõi hệ thống tệp thật: `MockData::tick_smart_upload` giả lập việc phát hiện tệp mới
+  (bản thật: bộ theo dõi hệ thống tệp, chỉ lấy tệp xuất hiện sau khi bắt đầu theo dõi và đã ghi xong).
 - Thêm tài khoản coi như Google đã xác thực xong; link được nhận dạng bằng mẫu URL rồi sinh nội dung giả
   (bản thật: OAuth qua trình duyệt, gọi Drive API theo id trong link và báo lỗi quyền truy cập).

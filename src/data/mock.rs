@@ -375,18 +375,8 @@ impl MockData {
             task(6, "Voiceover_take3.wav", Direction::Upload, "archive.vn@gmail.com", mib(118.0), mib(42.0), 0, TaskStatus::Failed("Network timeout".to_string())),
         ];
 
-        let watches = vec![
-            SmartWatch {
-                path: "D:\\Camera\\Incoming".to_string(),
-                kinds: vec!["MP4".to_string(), "MOV".to_string()],
-                running: true,
-            },
-            SmartWatch {
-                path: "E:\\Photos\\Cards".to_string(),
-                kinds: vec!["ARW".to_string(), "CR3".to_string(), "JPG".to_string()],
-                running: true,
-            },
-        ];
+        // Bắt đầu chưa theo dõi thư mục nào; người dùng thêm bằng modal Smart Upload.
+        let watches: Vec<SmartWatch> = Vec::new();
 
         Self {
             accounts,
@@ -688,6 +678,94 @@ impl MockData {
             entry.name = name;
             entry.modified = MOCK_NOW.to_string();
         }
+    }
+
+    // ── Smart Upload ──────────────────────────────────────────────────────
+
+    pub fn watch_count(&self) -> usize {
+        self.watches.len()
+    }
+
+    /// Thêm một thư mục theo dõi. `false` nếu thư mục đó đã được theo dõi.
+    pub fn add_watch(&mut self, path: String, kinds: Vec<String>, dest_label: String) -> bool {
+        if self
+            .watches
+            .iter()
+            .any(|w| w.path.eq_ignore_ascii_case(&path))
+        {
+            return false;
+        }
+        let id = self.watches.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+        let account = self.active_account().email.clone();
+        self.watches.push(SmartWatch {
+            id,
+            path,
+            kinds,
+            dest_label,
+            account,
+            running: true,
+            detected: 0,
+            last_file: None,
+            since_last: 0.0,
+            next_in: 4.0,
+        });
+        true
+    }
+
+    /// Dừng theo dõi một thư mục (các tác vụ đã đưa vào hàng đợi vẫn giữ nguyên).
+    pub fn stop_watch(&mut self, id: u32) {
+        self.watches.retain(|w| w.id != id);
+    }
+
+    pub fn stop_all_watches(&mut self) {
+        self.watches.clear();
+    }
+
+    /// MOCK: thỉnh thoảng "phát hiện" một tệp mới (đuôi lấy trong số đã chọn) và đưa vào hàng đợi
+    /// dưới dạng tác vụ tải lên. Bản thật: theo dõi hệ thống tệp (hoặc quét định kỳ), chỉ lấy tệp xuất
+    /// hiện sau khi bắt đầu theo dõi và đã ghi xong. Trả về `true` nếu có thay đổi.
+    pub fn tick_smart_upload(&mut self, dt: f32, rng: &mut SimRng) -> bool {
+        let mut changed = false;
+        let mut new_tasks: Vec<TransferTask> = Vec::new();
+        let mut next_id = self.next_task_id();
+
+        for w in self.watches.iter_mut().filter(|w| w.running) {
+            w.since_last += dt;
+            w.next_in -= dt;
+            if w.next_in > 0.0 || w.kinds.is_empty() {
+                continue;
+            }
+            w.next_in = 6.0 + rng.next_f32() * 9.0;
+
+            let pick = ((rng.next_f32() * w.kinds.len() as f32) as usize).min(w.kinds.len() - 1);
+            let ext = w.kinds[pick].clone();
+            w.detected += 1;
+            let (prefix, size) = match ItemKind::from_ext(&ext) {
+                ItemKind::Video => ("CLIP", mib(200.0 + rng.next_f32() as f64 * 1800.0)),
+                ItemKind::RawPhoto | ItemKind::Image => {
+                    ("IMG_", mib(8.0 + rng.next_f32() as f64 * 52.0))
+                }
+                _ => ("FILE", mib(1.0 + rng.next_f32() as f64 * 49.0)),
+            };
+            let name = format!("{prefix}{:04}.{ext}", w.detected);
+            w.last_file = Some(name.clone());
+            w.since_last = 0.0;
+
+            new_tasks.push(TransferTask {
+                id: next_id,
+                name,
+                direction: Direction::Upload,
+                account: w.account.clone(),
+                total: size,
+                done: 0,
+                speed: 0,
+                status: TaskStatus::Queued,
+            });
+            next_id += 1;
+            changed = true;
+        }
+        self.tasks.extend(new_tasks);
+        changed
     }
 
     // ── Hàng đợi ──────────────────────────────────────────────────────────

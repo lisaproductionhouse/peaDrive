@@ -174,3 +174,7 @@ impl Default for AppSettings {
         }
     }
 }
+
+/// Định dạng có sẵn trong modal Smart Upload.
+pub const VIDEO_KINDS: [&str; 4] = ["MP4", "MOV", "MXF", "AVI"];
+pub const PHOTO_KINDS: [&str; 7] = ["ARW", "CR2", "CR3", "NEF", "DNG", "JPG", "PNG"];

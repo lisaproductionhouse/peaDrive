@@ -13,6 +13,9 @@ use crate::ui::dialogs::{ConfirmFn, NameSubmit};
 impl PeaDriveApp {
     pub(crate) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
         self.account_menu_open = !self.account_menu_open;
+        if self.account_menu_open {
+            self.smart_menu_open = false;
+        }
         cx.notify();
     }
 

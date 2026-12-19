@@ -4,11 +4,12 @@ use gpui_kit::component::{
     IconName, Selectable as _, Sizable as _, Theme, ThemeMode,
     button::{Button, ButtonVariants as _},
     h_flex,
+    tooltip::Tooltip,
 };
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::i18n::{Key, t};
+use crate::i18n::{Key, smart_chip, t};
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::v_divider;
@@ -69,6 +70,49 @@ impl PeaDriveApp {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_link_mode(window, cx);
             }));
+
+        // Smart Upload: nút mở modal cấu hình + (khi đang theo dõi) chỉ báo số thư mục, bấm để xem / dừng.
+        let smart_btn = Button::new("btn-smart")
+            .ghost()
+            .small()
+            .icon(icons::smart())
+            .label(t(lang, Key::SmartUpload))
+            .tooltip(t(lang, Key::TipSmartUpload))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_smart_dialog(window, cx);
+            }));
+
+        let watch_count = self.data.watch_count();
+        let smart_indicator = (watch_count > 0).then(|| {
+            let tip = t(lang, Key::TipSmartUpload);
+            let hover = pal.success.opacity(0.22);
+            let base = if self.smart_menu_open {
+                pal.success.opacity(0.2)
+            } else {
+                pal.success.opacity(0.1)
+            };
+            h_flex()
+                .id("smart-chip")
+                .h(px(28.))
+                .px_2()
+                .gap_1p5()
+                .items_center()
+                .rounded_md()
+                .border_1()
+                .border_color(pal.success.opacity(0.5))
+                .bg(base)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal.success)
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover))
+                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_smart_menu(cx);
+                }))
+                .child(div().size(px(8.)).flex_none().rounded_full().bg(pal.success))
+                .child(smart_chip(lang, watch_count))
+        });
 
         let layout_btn = Button::new("btn-layout")
             .ghost()
@@ -154,6 +198,8 @@ impl PeaDriveApp {
             .child(account_btn)
             .child(link_btn)
             .child(div().flex_1())
+            .child(smart_btn)
+            .children(smart_indicator)
             .child(layout_btn)
             .child(lang_btn)
             .child(theme_btn)

@@ -35,7 +35,7 @@ pub(crate) type ConfirmFn = Rc<dyn Fn(&mut PeaDriveApp, &mut Window, &mut Contex
 type CommitFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 
 /// Chân hộp thoại: các nút canh phải.
-fn dialog_footer(buttons: Vec<Button>) -> Div {
+pub(crate) fn dialog_footer(buttons: Vec<Button>) -> Div {
     h_flex().w_full().gap_2().justify_end().children(buttons)
 }
 

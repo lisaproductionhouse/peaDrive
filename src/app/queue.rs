@@ -31,10 +31,14 @@ impl PeaDriveApp {
     /// Một bước mô phỏng; chỉ vẽ lại khi có tác vụ thay đổi (không tốn gì khi hàng đợi rảnh).
     fn tick_transfers(&mut self, cx: &mut Context<Self>) {
         let max_parallel = self.settings.parallel_files.max(1) as usize;
-        if self
+        let moved = self
             .data
-            .tick_transfers(SIM_DT, max_parallel, &mut self.sim_rng)
-        {
+            .tick_transfers(SIM_DT, max_parallel, &mut self.sim_rng);
+        // Smart Upload: "phát hiện" tệp mới ở các thư mục đang theo dõi (xem `MockData::tick_smart_upload`).
+        let detected = self.data.tick_smart_upload(SIM_DT, &mut self.sim_rng);
+        // Menu Smart Upload đang mở: vẽ lại để dòng "x giây trước" chạy.
+        let refresh_menu = self.smart_menu_open && self.data.watch_count() > 0;
+        if moved || detected || refresh_menu {
             cx.notify();
         }
     }
