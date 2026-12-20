@@ -2,6 +2,7 @@
 //! và (DEV) các nút giả lập trạng thái cập nhật để thử banner / màn hình khóa.
 
 use gpui_kit::component::{
+    Sizable as _,
     WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
