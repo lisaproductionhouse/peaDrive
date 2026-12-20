@@ -103,6 +103,8 @@ pub struct LocalEntry {
     pub ext: String,
     pub size: Option<u64>,
     pub modified: String,
+    /// Có quyền ghi vào thư mục này không? (`false`: tải về đây sẽ hỏi chuyển sang thư mục của app).
+    pub writable: bool,
 }
 
 /// Một ổ đĩa trên máy tính (kèm dung lượng trống).

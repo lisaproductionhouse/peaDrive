@@ -6,7 +6,7 @@ use gpui_kit::*;
 use crate::app::PeaDriveApp;
 use crate::format::{app_version, format_size, format_speed};
 use crate::i18n::{Key, t, tf};
-use crate::state::Connection;
+use crate::state::{Connection, UpdateState};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::progress_bar;
 
@@ -96,6 +96,20 @@ impl PeaDriveApp {
                 cx.notify();
             }));
 
+        // Số phiên bản: bấm mở hộp thoại Giới thiệu; chấm xanh khi có bản mới.
+        let mut version = h_flex()
+            .id("status-version")
+            .gap_1p5()
+            .items_center()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_about(window, cx);
+            }))
+            .child(app_version());
+        if self.update != UpdateState::UpToDate {
+            version = version.child(div().size(px(6.)).flex_none().rounded_full().bg(pal.primary));
+        }
+
         h_flex()
             .h(px(28.))
             .w_full()
@@ -117,8 +131,7 @@ impl PeaDriveApp {
                     .child(div().child(storage_text))
                     .child(progress_bar(pal, fraction, quota_color).w(px(96.)).flex_none()),
             )
-            // Phần 7: bấm số phiên bản để mở hộp thoại Giới thiệu.
-            .child(div().child(app_version()))
+            .child(version)
             .child(dot)
             .into_any_element()
     }

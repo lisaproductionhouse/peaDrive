@@ -197,6 +197,37 @@ pub enum Key {
     ErrNoSource,
     ErrNoFormat,
     ErrAlreadyWatching,
+    // Cài đặt
+    SettingsTitle,
+    SetWorkers,
+    SetWorkersHint,
+    SetChunk,
+    SetChunkHint,
+    SetRing,
+    SetRingHint,
+    SetParallel,
+    SetParallelHint,
+    SetReset,
+    SetNote,
+    ToastSettingsSaved,
+    // Thư mục tải về / dự phòng
+    FallbackUse,
+    ErrFolderMissing,
+    WarnDirNotWritable,
+    // Giới thiệu & cập nhật
+    AboutTitle,
+    AboutDesc,
+    AboutBuilt,
+    CheckUpdate,
+    UpToDateMsg,
+    DevSimulate,
+    DevAvailable,
+    DevRequired,
+    DevNormal,
+    UpdateNow,
+    UpdateLater,
+    UpdateRestart,
+    UpdateRequiredTitle,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -556,6 +587,88 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Thư mục này đã được theo dõi",
             "该文件夹已在监视中",
         ],
+
+        // ── Cài đặt ──────────────────────────────────────────────────
+        Key::SettingsTitle => ["Settings", "Cài đặt", "设置"],
+        Key::SetWorkers => ["Workers per file", "Số worker mỗi tệp", "每个文件的线程数"],
+        Key::SetWorkersHint => [
+            "Parallel connections used to transfer one file",
+            "Số kết nối chạy song song để truyền một tệp",
+            "传输单个文件时并行的连接数",
+        ],
+        Key::SetChunk => ["Chunk size", "Kích thước chunk", "分块大小"],
+        Key::SetChunkHint => [
+            "Size of each piece sent or received at a time",
+            "Dung lượng mỗi khúc gửi / nhận một lần",
+            "每次发送或接收的数据块大小",
+        ],
+        Key::SetRing => ["Ring buffer", "Ring buffer", "环形缓冲区"],
+        Key::SetRingHint => [
+            "Memory buffer between the disk and the network",
+            "Bộ đệm bộ nhớ giữa ổ đĩa và mạng",
+            "磁盘与网络之间的内存缓冲",
+        ],
+        Key::SetParallel => ["Parallel files", "Số tệp tải song song", "并行文件数"],
+        Key::SetParallelHint => [
+            "How many files transfer at the same time",
+            "Số tệp được truyền cùng lúc",
+            "同时传输的文件数",
+        ],
+        Key::SetReset => ["Restore defaults", "Khôi phục mặc định", "恢复默认"],
+        Key::SetNote => [
+            "Parallel files apply immediately; the other values apply to new transfers.",
+            "Số tệp song song áp dụng ngay; các thông số còn lại áp dụng cho tác vụ mới.",
+            "并行文件数立即生效；其余参数对新任务生效。",
+        ],
+        Key::ToastSettingsSaved => ["Settings saved", "Đã lưu cài đặt", "设置已保存"],
+
+        // ── Thư mục tải về / dự phòng ────────────────────────────────
+        Key::FallbackUse => [
+            "Use peaDrive folder",
+            "Dùng thư mục của peaDrive",
+            "使用 peaDrive 文件夹",
+        ],
+        Key::ErrFolderMissing => ["Folder doesn't exist", "Thư mục không tồn tại", "文件夹不存在"],
+        Key::WarnDirNotWritable => [
+            "This folder isn't writable; downloads will ask to use peaDrive's folder instead",
+            "Thư mục này không ghi được; khi tải về sẽ hỏi chuyển sang thư mục của peaDrive",
+            "此文件夹不可写；下载时将询问是否改用 peaDrive 文件夹",
+        ],
+
+        // ── Giới thiệu & cập nhật ────────────────────────────────────
+        Key::AboutTitle => ["About peaDrive", "Giới thiệu peaDrive", "关于 peaDrive"],
+        Key::AboutDesc => [
+            "Manage Google Drive and upload / download files quickly.",
+            "Quản lý Google Drive và tải lên / tải xuống tệp nhanh chóng.",
+            "管理 Google 云端硬盘，快速上传与下载文件。",
+        ],
+        Key::AboutBuilt => [
+            "Built with Rust and GPUI Kit 0.13",
+            "Viết bằng Rust và GPUI Kit 0.13",
+            "基于 Rust 与 GPUI Kit 0.13 构建",
+        ],
+        Key::CheckUpdate => ["Check for updates", "Kiểm tra cập nhật", "检查更新"],
+        Key::UpToDateMsg => [
+            "You're on the latest version",
+            "Bạn đang dùng bản mới nhất",
+            "已是最新版本",
+        ],
+        Key::DevSimulate => ["Simulate (dev)", "Giả lập (dev)", "模拟（开发）"],
+        Key::DevAvailable => ["Update available", "Có bản mới", "有新版本"],
+        Key::DevRequired => ["Forced update", "Bắt buộc cập nhật", "强制更新"],
+        Key::DevNormal => ["Up to date", "Bản mới nhất", "最新版本"],
+        Key::UpdateNow => ["Update now", "Cập nhật ngay", "立即更新"],
+        Key::UpdateLater => ["Later", "Để sau", "稍后"],
+        Key::UpdateRestart => [
+            "Restart to finish",
+            "Khởi động lại để hoàn tất",
+            "重启以完成",
+        ],
+        Key::UpdateRequiredTitle => [
+            "Update required to continue",
+            "Cần cập nhật để tiếp tục",
+            "需要更新才能继续",
+        ],
     };
     row[lang.index()]
 }
@@ -737,5 +850,83 @@ pub fn smart_stopped(lang: Lang, path: &str) -> String {
         Lang::En => format!("Stopped watching “{path}”"),
         Lang::Vi => format!("Đã dừng theo dõi “{path}”"),
         Lang::Zh => format!("已停止监视“{path}”"),
+    }
+}
+
+/// Hộp thoại thư mục dự phòng: tiêu đề.
+pub fn fallback_title(lang: Lang, dest: &str) -> String {
+    match lang {
+        Lang::En => format!("Can't write to “{dest}”"),
+        Lang::Vi => format!("Không ghi được vào “{dest}”"),
+        Lang::Zh => format!("无法写入“{dest}”"),
+    }
+}
+
+/// Hộp thoại thư mục dự phòng: nội dung.
+pub fn fallback_desc(lang: Lang, fallback: &str) -> String {
+    match lang {
+        Lang::En => format!(
+            "You don't have permission to write to this folder. Save the files in peaDrive's own folder (“{fallback}”) instead?"
+        ),
+        Lang::Vi => format!(
+            "Bạn không có quyền ghi vào thư mục này. Lưu các tệp vào thư mục riêng của peaDrive (“{fallback}”) thay thế?"
+        ),
+        Lang::Zh => format!(
+            "您没有写入此文件夹的权限。改为保存到 peaDrive 专用文件夹（“{fallback}”）？"
+        ),
+    }
+}
+
+pub fn download_dir_changed(lang: Lang, path: &str) -> String {
+    match lang {
+        Lang::En => format!("Download folder: {path}"),
+        Lang::Vi => format!("Thư mục tải về: {path}"),
+        Lang::Zh => format!("下载文件夹：{path}"),
+    }
+}
+
+/// "Phiên bản 0.0.1"
+pub fn about_version(lang: Lang, version: &str) -> String {
+    match lang {
+        Lang::En => format!("Version {version}"),
+        Lang::Vi => format!("Phiên bản {version}"),
+        Lang::Zh => format!("版本 {version}"),
+    }
+}
+
+/// "Đã có phiên bản 0.1.0"
+pub fn update_available(lang: Lang, version: &str) -> String {
+    match lang {
+        Lang::En => format!("Version {version} is available"),
+        Lang::Vi => format!("Đã có phiên bản {version}"),
+        Lang::Zh => format!("发现新版本 {version}"),
+    }
+}
+
+pub fn update_downloading(lang: Lang, percent: u32) -> String {
+    match lang {
+        Lang::En => format!("Downloading update… {percent}%"),
+        Lang::Vi => format!("Đang tải bản cập nhật… {percent}%"),
+        Lang::Zh => format!("正在下载更新… {percent}%"),
+    }
+}
+
+pub fn update_required_desc(lang: Lang, current: &str, new: &str) -> String {
+    match lang {
+        Lang::En => format!(
+            "This version ({current}) is no longer supported. Update to {new} to keep using peaDrive."
+        ),
+        Lang::Vi => format!(
+            "Phiên bản này ({current}) không còn được hỗ trợ. Hãy cập nhật lên {new} để tiếp tục dùng peaDrive."
+        ),
+        Lang::Zh => format!("此版本（{current}）已不再受支持，请更新到 {new} 以继续使用 peaDrive。"),
+    }
+}
+
+pub fn update_done(lang: Lang, version: &str) -> String {
+    match lang {
+        Lang::En => format!("Updated to {version} (simulated)"),
+        Lang::Vi => format!("Đã cập nhật lên {version} (mô phỏng)"),
+        Lang::Zh => format!("已更新到 {version}（模拟）"),
     }
 }

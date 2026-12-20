@@ -178,3 +178,16 @@ impl Default for AppSettings {
 /// Định dạng có sẵn trong modal Smart Upload.
 pub const VIDEO_KINDS: [&str; 4] = ["MP4", "MOV", "MXF", "AVI"];
 pub const PHOTO_KINDS: [&str; 7] = ["ARW", "CR2", "CR3", "NEF", "DNG", "JPG", "PNG"];
+
+/// Phiên bản giả lập "mới nhất" dùng để thử banner cập nhật / màn hình khóa.
+pub const MOCK_NEW_VERSION: &str = "0.1.0";
+
+/// Trạng thái cập nhật phiên bản.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum UpdateState {
+    UpToDate,
+    /// Có bản mới (không bắt buộc): chỉ hiện banner, dùng tiếp được.
+    Available(String),
+    /// Bản đang dùng không còn được hỗ trợ: khóa toàn bộ thao tác tới khi cập nhật.
+    Required(String),
+}

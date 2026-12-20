@@ -10,6 +10,7 @@ use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
 use super::PeaDriveApp;
+use super::actions::DownloadTarget;
 use crate::data::Direction;
 use crate::i18n::{Key, items, queued_to, t};
 use crate::rows::Row;
@@ -186,17 +187,13 @@ impl PeaDriveApp {
                     );
                     return;
                 }
-                for row in &rows {
-                    let total = if row.is_folder() {
-                        self.drive_folder_total(row.id)
-                    } else {
-                        row.size.unwrap_or(0)
-                    };
-                    self.enqueue(row.name.clone(), Direction::Download, account.clone(), total);
-                }
-                let dest = self.local_dest_name(dest_folder);
-                let message = queued_to(lang, &items(lang, rows.len()), &dest);
-                window.push_notification(Notification::success(message), cx);
+                // Thả lên một dòng thư mục => tải vào thư mục đó; thả lên cả khung => thư mục đang mở.
+                let folder = dest_folder.or_else(|| self.local_path.last().copied());
+                let target = DownloadTarget {
+                    label: self.local_dest_name(dest_folder),
+                    writable: self.local_folder_writable(folder),
+                };
+                self.begin_download(rows, target, window, cx);
             }
             PaneKind::Drive => {
                 if let Some(reason) = self.drive_drop_block_reason() {

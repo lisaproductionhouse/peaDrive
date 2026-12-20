@@ -23,10 +23,13 @@ src/
 │   ├── link.rs      Chế độ Link: dán link, mở, thoát
 │   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
 │   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
+│   ├── settings.rs  Cài đặt hiệu năng, thư mục tải về (Đổi / Mở), kiểm tra quyền ghi
+│   ├── update.rs    cập nhật phiên bản: banner, màn hình khóa khi bắt buộc cập nhật
 │   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
 ├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
 ├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
 ├── i18n.rs          EN / VI / ZH  (thêm chuỗi: Key + một dòng trong t())
+├── keys.rs          phím tắt toàn cục (Ctrl+, / Cmd+, = Cài đặt)
 ├── format.rs        định dạng dung lượng / tốc độ / %
 ├── data/
 │   ├── models.rs    struct dữ liệu (DriveItem, TransferTask, Account, ...)
@@ -44,6 +47,9 @@ src/
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
     ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
     ├── smart_menu.rs   Smart Upload: menu các thư mục đang theo dõi (trạng thái + Dừng)
+    ├── settings_form.rs Modal Cài đặt (4 thông số, bộ tăng / giảm)
+    ├── about.rs        hộp thoại Giới thiệu (+ nút giả lập trạng thái cập nhật)
+    ├── update_ui.rs    banner "có bản mới" + màn hình phủ khóa khi bắt buộc cập nhật
     ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
@@ -51,6 +57,21 @@ src/
 ```
 
 ## Nhật ký thay đổi
+
+**Phần 7 - hộp thoại hệ thống**
+- **Modal Cài đặt** (nút bánh răng hoặc `Ctrl+,` / `Cmd+,`): số worker mỗi tệp, kích thước chunk (MiB), ring buffer (MiB),
+  số tệp tải song song. Chunk và ring buffer đổi theo bội 2; có giới hạn nhỏ nhất / lớn nhất, "Khôi phục mặc định",
+  chỉ ghi vào cài đặt khi bấm Lưu. "Số tệp song song" áp dụng ngay cho hàng đợi.
+- **Thanh thư mục tải về** (chế độ 1 cột) đã hoạt động: "Đổi thư mục" mở hộp thoại chọn thư mục của hệ điều hành,
+  "Mở thư mục" mở trong File Explorer / Finder. Chọn thư mục không ghi được thì báo trước.
+- **Modal xác nhận thư mục dự phòng**: tải xuống vào nơi không có quyền ghi (thư mục `Windows`, `Program Files`
+  hoặc `Archive 2025` ở khung Máy tính, hoặc thư mục tải về mặc định không ghi được) => hỏi có lưu vào thư mục riêng
+  của peaDrive không; đồng ý thì tác vụ đi vào hàng đợi với nơi đến mới.
+- **Giới thiệu**: bấm số phiên bản `v0.0.1` ở thanh trạng thái. Có "Kiểm tra cập nhật" và (DEV) ba nút giả lập
+  trạng thái cập nhật.
+- **Banner cập nhật** khi có bản mới (Cập nhật ngay -> thanh tiến độ -> Khởi động lại để hoàn tất; hoặc Để sau).
+  Thanh trạng thái hiện chấm xanh cạnh số phiên bản khi có bản mới.
+- **Màn hình khóa** khi có cờ bắt buộc cập nhật: phủ kín cửa sổ, chặn chuột và phím tắt, chỉ còn nút "Cập nhật ngay".
 
 **Phần 6 - Smart Upload**
 - Nút "Smart Upload" ở header mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
@@ -137,6 +158,11 @@ src/
   bản thật nhận tiến độ từ bộ truyền tải, các hàm `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
 - "Chọn tệp .txt…" giả lập việc chọn tệp bằng vài tên đang hiển thị + một tên không tồn tại; bản thật mở hộp thoại hệ điều hành.
 - Tải xuống / Tải lên chỉ thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
+- Cập nhật phiên bản: trạng thái do nút DEV trong hộp thoại Giới thiệu đặt (bản thật: máy chủ báo); "tải" bản cập nhật
+  là tiến độ giả 6 giây và "Khởi động lại" chỉ đặt lại trạng thái.
+- Quyền ghi của thư mục ở khung Máy tính lấy từ dữ liệu mock (`LocalEntry::writable`); thư mục tải về mặc định
+  được kiểm tra thật nếu tồn tại (thử tạo một tệp tạm), không thì dùng quy tắc theo tên.
+- Bốn thông số Cài đặt đã lưu được nhưng chỉ "số tệp song song" có tác dụng với hàng đợi mô phỏng.
 - Smart Upload chưa theo dõi hệ thống tệp thật: `MockData::tick_smart_upload` giả lập việc phát hiện tệp mới
   (bản thật: bộ theo dõi hệ thống tệp, chỉ lấy tệp xuất hiện sau khi bắt đầu theo dõi và đã ghi xong).
 - Thêm tài khoản coi như Google đã xác thực xong; link được nhận dạng bằng mẫu URL rồi sinh nội dung giả

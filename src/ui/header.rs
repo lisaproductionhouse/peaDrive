@@ -176,12 +176,15 @@ impl PeaDriveApp {
                 cx.notify();
             }));
 
-        // Phần 7: mở Modal Cài đặt (Ctrl+,).
+        // Modal Cài đặt (cũng mở bằng Ctrl+, / Cmd+,).
         let settings_btn = Button::new("btn-settings")
             .ghost()
             .small()
             .icon(IconName::Settings)
-            .tooltip(t(lang, Key::TipSettings));
+            .tooltip(t(lang, Key::TipSettings))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_settings(window, cx);
+            }));
 
         h_flex()
             .h(px(48.))

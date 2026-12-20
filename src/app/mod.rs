@@ -8,6 +8,8 @@
 //! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
 //! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình.
 //! * `smart.rs`    - Smart Upload: bật / dừng theo dõi thư mục.
+//! * `settings.rs` - Cài đặt hiệu năng, thư mục tải về mặc định, kiểm tra quyền ghi.
+//! * `update.rs`   - cập nhật phiên bản: banner, màn hình khóa khi bắt buộc cập nhật.
 //! * `dnd.rs`      - kéo-thả: thả tệp từ hệ điều hành vào Drive, kéo các mục giữa hai khung.
 //!
 //! Từng vùng màn hình nằm trong `ui/*.rs` dưới dạng `impl PeaDriveApp { fn render_xxx(...) }`.
@@ -19,7 +21,9 @@ mod link;
 mod nav;
 mod queue;
 mod select;
+mod settings;
 mod smart;
+mod update;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
@@ -29,8 +33,11 @@ use crate::data::{
     LinkSession, MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME,
 };
 use crate::i18n::{Key, Lang, t};
+use crate::keys::{APP_KEY_CONTEXT, OpenSettings};
 use crate::rows::{Row, sort_rows};
-use crate::state::{AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind};
+use crate::state::{
+    AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind, UpdateState,
+};
 use crate::ui::palette::Palette;
 
 pub struct PeaDriveApp {
@@ -70,6 +77,16 @@ pub struct PeaDriveApp {
     pub(crate) settings: AppSettings,
     /// Bộ sinh số cho phần mô phỏng tiến trình.
     pub(crate) sim_rng: SimRng,
+    // ── Phím tắt / cập nhật phiên bản ──
+    /// View gốc giữ tiêu điểm để nhận phím tắt toàn cục (`OpenSettings`).
+    pub(crate) focus_handle: FocusHandle,
+    pub(crate) update: UpdateState,
+    /// Banner "có bản mới" đã bị ẩn ("Để sau")?
+    pub(crate) update_dismissed: bool,
+    /// Tiến độ "tải" bản cập nhật (None = chưa bắt đầu).
+    pub(crate) update_progress: Option<f32>,
+    /// Tải xong, đang chờ khởi động lại.
+    pub(crate) update_ready: bool,
     // ── Dữ liệu (giả lập) ──
     pub(crate) data: MockData,
     // ── Ô tìm kiếm ──
@@ -84,6 +101,8 @@ impl PeaDriveApp {
         let local_search = Self::make_search_input(window, cx, lang, String::new());
         let (link_input, link_sub) = Self::make_link_input(window, cx, lang, String::new());
         Self::start_transfer_simulation(cx);
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
         Self {
             lang,
             dark: true,
@@ -107,6 +126,11 @@ impl PeaDriveApp {
             connection: Connection::Ready,
             settings: AppSettings::default(),
             sim_rng: SimRng::new(0x9E37_79B9_7F4A_7C15),
+            focus_handle,
+            update: UpdateState::UpToDate,
+            update_dismissed: false,
+            update_progress: None,
+            update_ready: false,
             data: MockData::new(),
             drive_search,
             local_search,
@@ -311,7 +335,7 @@ impl Render for PeaDriveApp {
         let mut main = v_flex().flex_1().min_w_0().h_full().child(panes);
         if !dual {
             // Chế độ 1 cột: thanh thư mục tải về mặc định ở đáy vùng làm việc.
-            main = main.child(self.render_download_bar(pal));
+            main = main.child(self.render_download_bar(pal, cx));
         }
         if self.queue_open {
             main = main.child(self.render_queue_panel(pal, cx));
@@ -319,9 +343,16 @@ impl Render for PeaDriveApp {
 
         let mut root = v_flex()
             .size_full()
+            // Phím tắt: view gốc giữ tiêu điểm + ngữ cảnh phím để nhận `OpenSettings` (Ctrl+,).
+            .key_context(APP_KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.action_open_settings(window, cx);
+            }))
             .bg(pal.bg)
             .text_color(pal.fg)
             .child(self.render_header(pal, cx))
+            .children(self.render_update_banner(pal, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -338,6 +369,10 @@ impl Render for PeaDriveApp {
         }
         if self.smart_menu_open {
             root = root.child(self.render_smart_menu(pal, cx));
+        }
+        // Bắt buộc cập nhật: lớp khóa phủ kín mọi thứ (vẽ cuối cùng nên nằm trên cùng).
+        if self.is_update_locked() {
+            root = root.child(self.render_update_lock(pal, cx));
         }
         root
     }

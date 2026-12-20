@@ -11,10 +11,18 @@ use gpui_kit::*;
 
 use super::PeaDriveApp;
 use crate::data::{Direction, TaskStatus, TransferTask};
-use crate::i18n::{Key, import_result, items, t, tf};
+use crate::i18n::{Key, fallback_desc, fallback_title, import_result, items, queued_to, t, tf};
 use crate::rows::{Row, name_matches};
 use crate::state::{DriveArea, PaneKind};
 use crate::ui::dialogs::{ConfirmFn, NameSubmit};
+
+/// Nơi một lượt tải xuống sẽ ghi.
+pub(crate) struct DownloadTarget {
+    /// Đường dẫn / tên thư mục hiển thị trong hộp thoại và thông báo.
+    pub label: String,
+    /// Có quyền ghi không? `false` => hỏi chuyển sang thư mục riêng của app.
+    pub writable: bool,
+}
 
 /// Ký tự không hợp lệ trong tên tệp / thư mục trên máy tính (Windows).
 const INVALID_LOCAL_CHARS: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
@@ -281,15 +289,91 @@ impl PeaDriveApp {
 
     // ── Tải xuống / tải lên (đưa vào hàng đợi) ────────────────────────────
 
-    /// Tải các mục Drive đang chọn về máy. Phần 5 sẽ làm hàng đợi chạy thật; hiện chỉ thêm tác vụ.
+    /// Tải các mục Drive đang chọn về máy: vào thư mục đang mở ở khung Máy tính (chế độ 2 cột)
+    /// hoặc thư mục tải về mặc định (chế độ 1 cột).
     pub(crate) fn action_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() {
             return;
         }
+        let target = self.download_target();
+        self.begin_download(rows, target, window, cx);
+    }
+
+    /// Nơi nút "Tải xuống" sẽ ghi.
+    pub(crate) fn download_target(&self) -> DownloadTarget {
+        if self.layout.is_dual() && !self.local_show_drives {
+            DownloadTarget {
+                label: self.local_dest_name(None),
+                writable: self.local_folder_writable(self.local_path.last().copied()),
+            }
+        } else {
+            DownloadTarget {
+                label: self.data.download_dir.clone(),
+                writable: self.download_dir_writable(),
+            }
+        }
+    }
+
+    /// Thư mục cục bộ (mock) có quyền ghi không? Gốc ổ đĩa coi như ghi được.
+    pub(crate) fn local_folder_writable(&self, folder: Option<u32>) -> bool {
+        match folder {
+            Some(id) => self
+                .data
+                .local_entry(id)
+                .map(|entry| entry.writable)
+                .unwrap_or(true),
+            None => true,
+        }
+    }
+
+    /// Bắt đầu một lượt tải xuống. Ghi được thì đưa vào hàng đợi ngay; không có quyền ghi thì mở
+    /// Modal xác nhận: lưu vào thư mục riêng của app (thư mục dự phòng) hay hủy.
+    pub(crate) fn begin_download(
+        &mut self,
+        rows: Vec<Row>,
+        target: DownloadTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if target.writable {
+            self.enqueue_downloads(&rows, &target.label, window, cx);
+            return;
+        }
+
+        let lang = self.lang;
+        let fallback = self.data.fallback_dir.clone();
+        let on_ok: ConfirmFn = Rc::new({
+            let fallback = fallback.clone();
+            move |this: &mut PeaDriveApp,
+                  window: &mut Window,
+                  cx: &mut Context<PeaDriveApp>| {
+                this.enqueue_downloads(&rows, &fallback, window, cx);
+            }
+        });
+        self.open_confirm_dialog(
+            window,
+            cx,
+            fallback_title(lang, &target.label),
+            fallback_desc(lang, &fallback),
+            t(lang, Key::FallbackUse),
+            t(lang, Key::Cancel),
+            false,
+            on_ok,
+        );
+    }
+
+    /// Thêm một tác vụ tải xuống cho mỗi mục và báo lại nơi đến.
+    fn enqueue_downloads(
+        &mut self,
+        rows: &[Row],
+        dest_label: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = self.lang;
         let account = self.data.active_account().email.clone();
-        for row in &rows {
+        for row in rows {
             let total = if row.is_folder() {
                 self.drive_folder_total(row.id)
             } else {
@@ -297,7 +381,7 @@ impl PeaDriveApp {
             };
             self.enqueue(row.name.clone(), Direction::Download, account.clone(), total);
         }
-        let message = tf(lang, Key::ToastQueued, &items(lang, rows.len()));
+        let message = queued_to(lang, &items(lang, rows.len()), dest_label);
         window.push_notification(Notification::success(message), cx);
         cx.notify();
     }

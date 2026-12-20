@@ -38,7 +38,9 @@ impl PeaDriveApp {
         let detected = self.data.tick_smart_upload(SIM_DT, &mut self.sim_rng);
         // Menu Smart Upload đang mở: vẽ lại để dòng "x giây trước" chạy.
         let refresh_menu = self.smart_menu_open && self.data.watch_count() > 0;
-        if moved || detected || refresh_menu {
+        // Tiến độ "tải" bản cập nhật (banner / màn hình khóa).
+        let updating = self.tick_update(SIM_DT);
+        if moved || detected || refresh_menu || updating {
             cx.notify();
         }
     }

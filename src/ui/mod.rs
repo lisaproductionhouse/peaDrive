@@ -6,6 +6,7 @@ pub mod icons;
 pub mod palette;
 pub mod widgets;
 
+mod about;
 mod account_menu;
 mod download_bar;
 mod drive_pane;
@@ -14,6 +15,8 @@ mod header;
 mod local_pane;
 mod nav;
 mod queue_panel;
+mod settings_form;
 mod smart_form;
 mod smart_menu;
 mod status_bar;
+mod update_ui;

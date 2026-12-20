@@ -12,7 +12,7 @@ use crate::i18n::{Key, t};
 use crate::ui::palette::Palette;
 
 impl PeaDriveApp {
-    pub(crate) fn render_download_bar(&self, pal: Palette) -> AnyElement {
+    pub(crate) fn render_download_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
 
         h_flex()
@@ -46,13 +46,23 @@ impl PeaDriveApp {
                     .text_sm()
                     .child(self.data.download_dir.clone()),
             )
-            // Phần 7: hộp thoại chọn thư mục / mở thư mục bằng trình quản lý tệp của hệ điều hành.
-            .child(Button::new("dl-change").small().label(t(lang, Key::ChangeFolder)))
+            // Đổi: hộp thoại chọn thư mục của hệ điều hành. Mở: mở trong File Explorer / Finder.
+            .child(
+                Button::new("dl-change")
+                    .small()
+                    .label(t(lang, Key::ChangeFolder))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.action_change_download_dir(window, cx);
+                    })),
+            )
             .child(
                 Button::new("dl-open")
                     .small()
                     .icon(IconName::ExternalLink)
-                    .label(t(lang, Key::OpenFolder)),
+                    .label(t(lang, Key::OpenFolder))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.action_open_download_dir(window, cx);
+                    })),
             )
             .into_any_element()
     }

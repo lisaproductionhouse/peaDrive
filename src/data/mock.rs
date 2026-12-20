@@ -52,6 +52,8 @@ pub struct MockData {
     /// Toàn bộ cây tệp cục bộ của mọi ổ đĩa (liên kết bằng `volume` + `parent`).
     pub local_entries: Vec<LocalEntry>,
     pub download_dir: String,
+    /// Thư mục riêng của app (nơi lưu dự phòng khi thư mục đích không có quyền ghi).
+    pub fallback_dir: String,
     pub tasks: Vec<TransferTask>,
     pub watches: Vec<SmartWatch>,
     next_id: u32,
@@ -125,6 +127,15 @@ fn lfolder(id: u32, volume: usize, parent: Option<u32>, name: &str, modified: &s
         ext: String::new(),
         size: None,
         modified: modified.to_string(),
+        writable: true,
+    }
+}
+
+impl LocalEntry {
+    /// Đánh dấu thư mục không có quyền ghi (ví dụ thư mục hệ thống, ổ chỉ-đọc).
+    fn readonly(mut self) -> Self {
+        self.writable = false;
+        self
     }
 }
 
@@ -146,6 +157,7 @@ fn lfile(
         ext,
         size: Some(size),
         modified: modified.to_string(),
+        writable: true,
     }
 }
 
@@ -325,8 +337,8 @@ impl MockData {
             lfolder(1004, 0, Some(1003), "peaDrive", "2026-12-08 18:20"),
             lfile(1005, 0, Some(1004), "Contract_template.docx", mib(0.2), "2026-12-08 18:21"),
             lfile(1006, 0, Some(1004), "Moodboard.png", mib(12.4), "2026-12-08 18:22"),
-            lfolder(1010, 0, None, "Windows", "2026-11-05 07:12"),
-            lfolder(1011, 0, None, "Program Files", "2026-10-01 12:00"),
+            lfolder(1010, 0, None, "Windows", "2026-11-05 07:12").readonly(),
+            lfolder(1011, 0, None, "Program Files", "2026-10-01 12:00").readonly(),
             // ═══ D: ═══════════════════════════════════════════════════════
             lfolder(2001, 1, None, "Footage", "2026-12-06 19:30"),
             lfolder(2002, 1, Some(2001), "2026-12 Hanoi", "2026-12-06 19:30"),
@@ -362,7 +374,7 @@ impl MockData {
             lfile(3003, 2, Some(3002), "DSC05001.ARW", mib(50.2), "2026-12-01 17:30"),
             lfile(3004, 2, Some(3002), "DSC05002.ARW", mib(50.4), "2026-12-01 17:31"),
             lfile(3005, 2, Some(3002), "DSC05003.ARW", mib(49.9), "2026-12-01 17:31"),
-            lfolder(3006, 2, None, "Archive 2025", "2026-01-05 12:00"),
+            lfolder(3006, 2, None, "Archive 2025", "2026-01-05 12:00").readonly(),
             lfile(3007, 2, Some(3006), "client_deliveries_2025.zip", gib(12.0), "2026-01-05 12:00"),
         ];
 
@@ -386,6 +398,7 @@ impl MockData {
             local_volumes,
             local_entries,
             download_dir: "C:\\Users\\Pea\\Downloads\\peaDrive".to_string(),
+            fallback_dir: "C:\\Users\\Pea\\Documents\\peaDrive".to_string(),
             tasks,
             watches,
             next_id: 10_000,
@@ -665,6 +678,7 @@ impl MockData {
             ext: String::new(),
             size: None,
             modified: MOCK_NOW.to_string(),
+            writable: true,
         });
         id
     }

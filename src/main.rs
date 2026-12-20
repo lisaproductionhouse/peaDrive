@@ -8,6 +8,7 @@ mod app;
 mod data;
 mod format;
 mod i18n;
+mod keys;
 mod rows;
 mod state;
 mod ui;
@@ -26,6 +27,8 @@ fn main() {
         .run(|cx| {
             // Bắt buộc gọi trước khi dùng bất kỳ component nào.
             gpui_kit::init(cx);
+            // Phím tắt toàn cục (Ctrl+, = Cài đặt).
+            keys::bind_keys(cx);
             // `init` đặt Light mặc định -> peaDrive mở bằng Dark, người dùng đổi được ở header.
             Theme::change(ThemeMode::Dark, None, cx);
 
