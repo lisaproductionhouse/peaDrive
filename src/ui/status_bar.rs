@@ -1,16 +1,71 @@
 //! Thanh trạng thái đáy: tốc độ tổng, dung lượng Drive, phiên bản và chấm kết nối (luôn ở ngoài cùng bên phải).
+//! Kèm dải "mất kết nối" hiện dưới header.
 
-use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, tooltip::Tooltip};
+use gpui_kit::component::{
+    Icon, IconName, Sizable as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    spinner::Spinner,
+    tooltip::Tooltip,
+};
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::format::{app_version, format_size, format_speed};
-use crate::i18n::{Key, t, tf};
+use crate::i18n::{Key, net_error, queue_summary, t, tf};
 use crate::state::{Connection, UpdateState};
+use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::progress_bar;
 
 impl PeaDriveApp {
+    /// Mất kết nối: nói rõ chuyện gì đang xảy ra và cho thử lại.
+    pub(crate) fn render_offline_banner(
+        &self,
+        pal: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let lang = self.lang;
+        let Connection::Lost(reason) = self.connection else {
+            return None;
+        };
+        let banner = h_flex()
+            .w_full()
+            .flex_none()
+            .px_3()
+            .py_1p5()
+            .gap_2()
+            .items_center()
+            .overflow_hidden()
+            .border_b_1()
+            .border_color(pal.border)
+            .bg(pal.danger.opacity(0.14))
+            .text_xs()
+            .child(icons::offline().small().text_color(pal.danger))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(format!(
+                        "{} ({})",
+                        t(lang, Key::OfflineBanner),
+                        net_error(lang, reason)
+                    )),
+            )
+            .child(
+                Button::new("offline-retry")
+                    .xsmall()
+                    .icon(icons::retry())
+                    .label(t(lang, Key::TaskRetry))
+                    .loading(self.reconnecting)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.retry_connection(cx);
+                    })),
+            );
+        Some(banner.into_any_element())
+    }
+
     pub(crate) fn render_status_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let (down, up) = self.data.speeds();
@@ -40,11 +95,17 @@ impl PeaDriveApp {
             Connection::Ready => (pal.success, t(lang, Key::Ready).to_string()),
             Connection::Lost(reason) => (
                 pal.danger,
-                format!("{}: {}", t(lang, Key::ConnectionLost), reason),
+                format!(
+                    "{}: {}",
+                    t(lang, Key::ConnectionLost),
+                    net_error(lang, *reason)
+                ),
             ),
         };
 
-        let activity_text = if active > 0 {
+        let activity_text = if active > 0 && matches!(self.connection, Connection::Lost(_)) {
+            queue_summary(lang, active, 0, 0, 0, true)
+        } else if active > 0 {
             tf(lang, Key::ActiveCount, &active.to_string())
         } else {
             t(lang, Key::Idle).to_string()
@@ -75,25 +136,38 @@ impl PeaDriveApp {
             )
             .child(div().child(activity_text))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.queue_open = !this.queue_open;
-                cx.notify();
+                this.toggle_queue(cx);
             }));
 
-        // Chấm kết nối. DEV: bấm vào để xem thử trạng thái mất kết nối (bỏ khi nối backend thật).
-        let dot = div()
+        // Chấm kết nối. Bản debug: bấm vào để xem thử cảnh mất kết nối.
+        let mut dot = div()
             .id("status-connection")
             .size(px(10.))
             .flex_none()
             .rounded_full()
             .bg(dot_color)
-            .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(dot_tip.clone()).build(window, cx))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.connection = match this.connection {
-                    Connection::Ready => Connection::Lost("Network unreachable".to_string()),
-                    Connection::Lost(_) => Connection::Ready,
-                };
-                cx.notify();
+            .tooltip(move |window, cx| Tooltip::new(dot_tip.clone()).build(window, cx));
+        if cfg!(debug_assertions) {
+            dot = dot.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_mock_connection(cx);
+            }));
+        }
+
+        // Đang quét tệp được thả vào (tính dung lượng trước khi đưa vào hàng đợi).
+        let scanning = (self.scanning > 0).then(|| {
+            h_flex()
+                .gap_1p5()
+                .items_center()
+                .child(Spinner::new().xsmall())
+                .child(t(lang, Key::ScanningFiles))
+        });
+        let shortcuts = Button::new("status-shortcuts")
+            .ghost()
+            .xsmall()
+            .icon(icons::keyboard())
+            .tooltip(t(lang, Key::TipShortcuts))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_shortcuts(window, cx);
             }));
 
         // Số phiên bản: bấm mở hộp thoại Giới thiệu; chấm xanh khi có bản mới.
@@ -123,6 +197,7 @@ impl PeaDriveApp {
             .text_xs()
             .text_color(pal.muted_fg)
             .child(transfers)
+            .children(scanning)
             .child(div().flex_1())
             .child(
                 h_flex()
@@ -131,6 +206,7 @@ impl PeaDriveApp {
                     .child(div().child(storage_text))
                     .child(progress_bar(pal, fraction, quota_color).w(px(96.)).flex_none()),
             )
+            .child(shortcuts)
             .child(version)
             .child(dot)
             .into_any_element()

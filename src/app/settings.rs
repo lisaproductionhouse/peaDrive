@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
-use super::PeaDriveApp;
+use super::{PeaDriveApp, picked_paths};
 use crate::i18n::{Key, download_dir_changed, t};
 use crate::state::AppSettings;
 
@@ -40,14 +40,18 @@ impl PeaDriveApp {
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = prompt.await {
-                if let Some(path) = paths.into_iter().next() {
-                    let dir = path.display().to_string();
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.set_download_dir(dir, window, cx);
-                    });
+            let outcome = picked_paths(prompt.await);
+            let _ = this.update_in(cx, |this, window, cx| match outcome {
+                Ok(paths) => {
+                    if let Some(path) = paths.and_then(|p| p.into_iter().next()) {
+                        this.set_download_dir(path.display().to_string(), window, cx);
+                    }
                 }
-            }
+                Err(()) => {
+                    let message = t(this.lang, Key::ErrPicker);
+                    window.push_notification(Notification::error(message), cx);
+                }
+            });
         })
         .detach();
     }
@@ -74,7 +78,7 @@ impl PeaDriveApp {
     pub(crate) fn action_open_download_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = PathBuf::from(&self.data.download_dir);
         if path.is_dir() {
-            cx.reveal_path(&path);
+            cx.open_with_system(&path);
         } else {
             window.push_notification(
                 Notification::warning(t(self.lang, Key::ErrFolderMissing)),

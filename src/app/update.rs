@@ -33,7 +33,9 @@ impl PeaDriveApp {
         self.account_menu_open = false;
         self.smart_menu_open = false;
         if self.is_update_locked() {
-            // Đưa tiêu điểm về view gốc để phím gõ không rơi vào ô nhập nằm dưới lớp khóa.
+            // Hộp thoại do `Root` vẽ sẽ nằm TRÊN lớp khóa nên phải đóng hết; đưa tiêu điểm về view gốc
+            // để phím gõ không rơi vào ô nhập cũ.
+            window.close_all_dialogs(cx);
             self.focus_handle.focus(window, cx);
         }
         cx.notify();

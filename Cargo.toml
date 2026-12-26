@@ -1,7 +1,9 @@
 [package]
-name = "peadrive"
+name = "peaDrive"
 version = "0.0.1"
 edition = "2024"
+# gpui-pre 0.3.16 (bên trong gpui-kit 0.13) dùng API chỉ ổn định từ Rust 1.100.
+rust-version = "1.100"
 description = "peaDrive - quản lý & tải lên/xuống Google Drive (UI shell, dữ liệu giả lập)"
 publish = false
 
@@ -12,3 +14,8 @@ gpui-kit = "0.13"
 [profile.dev]
 # GPUI ở opt-level 0 khá chậm khi chạy thử giao diện.
 opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

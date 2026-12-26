@@ -132,14 +132,21 @@ pub enum Direction {
     Download,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// Lỗi mạng (giả lập). Giao diện dịch sang ngôn ngữ đang chọn (xem `i18n::net_error`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NetError {
+    Timeout,
+    Unreachable,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TaskStatus {
     Queued,
     Running,
     Paused,
     Done,
     /// Lý do lỗi.
-    Failed(String),
+    Failed(NetError),
     Canceled,
 }
 
@@ -161,7 +168,12 @@ pub struct TransferTask {
 impl TransferTask {
     pub fn fraction(&self) -> f32 {
         if self.total == 0 {
-            0.0
+            // Tác vụ rỗng (thư mục trống, tệp 0 byte): xong là 100%.
+            if self.status == TaskStatus::Done {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             (self.done as f64 / self.total as f64) as f32
         }
@@ -202,7 +214,6 @@ pub struct SmartConfig {
 /// Nội dung đang xem qua một link chia sẻ (Chế độ Link). Chỉ đọc.
 #[derive(Clone, Debug)]
 pub struct LinkSession {
-    pub url: String,
     /// Tên hiển thị của gốc (thư mục được chia sẻ hoặc tên tệp).
     pub title: String,
     pub items: Vec<DriveItem>,

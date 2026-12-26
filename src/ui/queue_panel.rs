@@ -7,10 +7,13 @@
 //! * Mọi số liệu nhảy liên tục (%, tốc độ, dung lượng) dùng font đơn cách trong ô có bề rộng cố định,
 //!   nên giá trị đổi không làm xô layout.
 
+use std::ops::Range;
+
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    scroll::ScrollableElement as _,
     tooltip::Tooltip,
     v_flex,
 };
@@ -19,13 +22,19 @@ use gpui_kit::*;
 use crate::app::PeaDriveApp;
 use crate::data::{Direction, TaskStatus, TransferTask};
 use crate::format::{format_eta, format_percent, format_size, format_speed};
-use crate::i18n::{Key, eta_left, queue_summary, t};
+use crate::i18n::{Key, eta_left, net_error, queue_summary, t};
+use crate::state::Connection;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{action_button, empty_state, progress_bar};
 
 impl PeaDriveApp {
-    pub(crate) fn render_queue_panel(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_queue_panel(
+        &self,
+        pal: Palette,
+        height: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let lang = self.lang;
         let counts = self.data.queue_counts();
         // Font đơn cách của theme (Consolas / Menlo / DejaVu Sans Mono) cho các ô số.
@@ -59,6 +68,7 @@ impl PeaDriveApp {
                         counts.queued,
                         counts.paused,
                         counts.failed,
+                        matches!(self.connection, Connection::Lost(_)),
                     )),
             )
             .child(div().flex_1())
@@ -104,27 +114,35 @@ impl PeaDriveApp {
                     .xsmall()
                     .icon(IconName::Close)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.queue_open = false;
-                        cx.notify();
+                        this.toggle_queue(cx);
                     })),
             );
 
-        let mut body = v_flex()
-            .id("queue-list")
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_y_scroll();
-        if self.data.tasks.is_empty() {
-            body = body.child(empty_state(pal, t(lang, Key::NoTransfers)));
-        }
-        for (ix, task) in self.data.tasks.iter().enumerate() {
-            body = body.child(self.task_row(pal, &mono, task, ix, cx));
-        }
+        // Danh sách ảo: hàng đợi dài (tải cả nghìn tệp) vẫn mượt.
+        let body = div().relative().flex_1().min_h_0().w_full();
+        let body = if self.data.tasks.is_empty() {
+            body.child(empty_state(pal, t(lang, Key::NoTransfers)))
+        } else {
+            body.child(
+                uniform_list(
+                    "queue-rows",
+                    self.data.tasks.len(),
+                    cx.processor(move |this, range: Range<usize>, _, cx| {
+                        range
+                            .filter_map(|ix| this.data.tasks.get(ix))
+                            .map(|task| this.task_row(pal, &mono, task, cx))
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&self.queue_scroll)
+                .size_full(),
+            )
+            .vertical_scrollbar(&self.queue_scroll)
+        };
 
         v_flex()
             .w_full()
-            .h(px(300.))
+            .h(height)
             .flex_none()
             .bg(pal.bg)
             .border_t_1()
@@ -140,11 +158,12 @@ impl PeaDriveApp {
         pal: Palette,
         mono: &SharedString,
         task: &TransferTask,
-        ix: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.lang;
         let id = task.id;
+        // Khóa phần tử theo id tác vụ để tooltip / trạng thái không nhảy sang dòng khác.
+        let ix = id as usize;
         let fraction = task.fraction();
         let finished = matches!(task.status, TaskStatus::Done | TaskStatus::Canceled);
 
@@ -161,25 +180,26 @@ impl PeaDriveApp {
             TaskStatus::Canceled => (pal.muted_fg, pal.muted_fg),
         };
 
-        // Trạng thái chi tiết: thời gian còn lại khi đang chạy, lý do khi lỗi.
+        // Trạng thái chi tiết: thời gian còn lại khi đang chạy, lý do khi lỗi, chờ mạng khi mất kết nối.
+        let offline = self.connection != Connection::Ready;
         let status_text = match &task.status {
+            TaskStatus::Queued | TaskStatus::Running if offline => {
+                t(lang, Key::WaitingNetwork).to_string()
+            }
             TaskStatus::Queued => t(lang, Key::StatusQueued).to_string(),
             TaskStatus::Running => {
-                let remaining = task.total.saturating_sub(task.done);
-                let eta = if task.speed > 0 {
-                    remaining / task.speed
-                } else {
-                    0
-                };
-                format!(
-                    "{} · {}",
-                    t(lang, Key::StatusRunning),
-                    eta_left(lang, &format_eta(eta))
-                )
+                let running = t(lang, Key::StatusRunning);
+                match task.total.saturating_sub(task.done).checked_div(task.speed) {
+                    Some(eta) => format!("{running} · {}", eta_left(lang, &format_eta(eta))),
+                    // Chưa đo được tốc độ: không đoán thời gian còn lại.
+                    None => running.to_string(),
+                }
             }
             TaskStatus::Paused => t(lang, Key::StatusPaused).to_string(),
             TaskStatus::Done => t(lang, Key::StatusDone).to_string(),
-            TaskStatus::Failed(reason) => format!("{}: {}", t(lang, Key::StatusFailed), reason),
+            TaskStatus::Failed(error) => {
+                format!("{}: {}", t(lang, Key::StatusFailed), net_error(lang, *error))
+            }
             TaskStatus::Canceled => t(lang, Key::StatusCanceled).to_string(),
         };
         let speed_text = if task.status == TaskStatus::Running {
@@ -319,7 +339,8 @@ impl PeaDriveApp {
             .h(px(48.))
             .w_full()
             .flex_none()
-            .px_3()
+            .pl_3()
+            .pr_4()
             .gap_3()
             .items_center()
             .border_b_1()

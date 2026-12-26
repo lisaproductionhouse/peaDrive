@@ -3,6 +3,8 @@
 //! Thêm chuỗi mới: thêm một biến thể vào `Key`, rồi thêm một dòng vào `t()`.
 //! `match` bắt buộc đầy đủ nên compiler sẽ báo lỗi nếu quên mất một dòng.
 
+use crate::data::NetError;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
     En,
@@ -228,6 +230,48 @@ pub enum Key {
     UpdateLater,
     UpdateRestart,
     UpdateRequiredTitle,
+    // Phím tắt & menu chuột phải
+    Open,
+    SelectAll,
+    ShortcutsTitle,
+    TipShortcuts,
+    ScMove,
+    ScBack,
+    ScDismiss,
+    ScSearch,
+    ScLink,
+    ScQueue,
+    ScColumns,
+    ScSwitchPane,
+    ScContextMenu,
+    RightClick,
+    ScRange,
+    ScHelp,
+    // Trạng thái rỗng / đang tải
+    EmptyTrashTitle,
+    EmptyTrashHint,
+    EmptyStarred,
+    EmptyShared,
+    EmptyStorage,
+    EmptyFolderHint,
+    NoResultsHint,
+    ClearFilters,
+    PasteLink,
+    LinkOpening,
+    ScanningFiles,
+    // Lỗi, quyền và kết nối
+    ErrOffline,
+    ErrDotName,
+    ErrPicker,
+    ErrReadFile,
+    ErrFileTooLarge,
+    DropBlockedViewOnly,
+    ReadOnly,
+    ReadOnlyNotice,
+    NetTimeout,
+    NetUnreachable,
+    OfflineBanner,
+    WaitingNetwork,
 }
 
 /// Thứ tự cột: [EN, VI, ZH].
@@ -375,9 +419,9 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "按名称列表选择",
         ],
         Key::ImportDesc => [
-            "One file name per line. Items with a matching name in the current folder will be selected.",
-            "Mỗi dòng một tên tệp. Các mục trùng tên trong thư mục hiện tại sẽ được tick chọn.",
-            "每行一个文件名，当前文件夹中同名的项目将被勾选。",
+            "Separate names with new lines, commas or semicolons. Items with a matching name in the current folder will be selected.",
+            "Mỗi tên một dòng, hoặc ngăn cách bằng dấu phẩy / chấm phẩy. Các mục trùng tên trong thư mục hiện tại sẽ được tick chọn.",
+            "名称之间用换行、逗号或分号分隔，当前文件夹中同名的项目将被勾选。",
         ],
         Key::ImportPlaceholder => [
             "DJI_0193.MOV\nIMG_9081.CR3\n…",
@@ -441,9 +485,9 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::SignIn => ["Sign in with Google", "Đăng nhập với Google", "使用 Google 登录"],
         Key::ConfirmRemoveTitle => ["Remove {}?", "Gỡ tài khoản {}?", "移除账号 {}？"],
         Key::ConfirmRemoveDesc => [
-            "The saved sign-in and this account's queued transfers will be removed. Your files on Drive are not affected.",
-            "Thông tin đăng nhập đã lưu và các tác vụ trong hàng đợi của tài khoản này sẽ bị xóa. Tệp trên Drive không bị ảnh hưởng.",
-            "将删除此账号已保存的登录信息及其队列任务，云端文件不受影响。",
+            "The saved sign-in, queued transfers and watched folders of this account will be removed. Your files on Drive are not affected.",
+            "Thông tin đăng nhập, tác vụ trong hàng đợi và thư mục đang theo dõi của tài khoản này sẽ bị xóa. Tệp trên Drive không bị ảnh hưởng.",
+            "将删除此账号的登录信息、队列任务和监视文件夹，云端文件不受影响。",
         ],
         Key::RemoveConfirmBtn => ["Remove", "Gỡ", "移除"],
         Key::ToastAccountAdded => ["Added {}", "Đã thêm tài khoản {}", "已添加账号 {}"],
@@ -669,8 +713,148 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Cần cập nhật để tiếp tục",
             "需要更新才能继续",
         ],
+
+        // ── Phím tắt & menu chuột phải ───────────────────────────────
+        Key::Open => ["Open", "Mở", "打开"],
+        Key::SelectAll => ["Select all", "Chọn tất cả", "全选"],
+        Key::ShortcutsTitle => ["Keyboard shortcuts", "Phím tắt", "键盘快捷键"],
+        Key::TipShortcuts => [
+            "Keyboard shortcuts (F1)",
+            "Phím tắt (F1)",
+            "键盘快捷键 (F1)",
+        ],
+        Key::ScMove => [
+            "Move the selection (with Shift: extend)",
+            "Di chuyển vùng chọn (giữ Shift: mở rộng)",
+            "移动选择（按住 Shift：扩展）",
+        ],
+        Key::ScBack => ["Go to parent folder", "Lên thư mục cha", "返回上级文件夹"],
+        Key::ScDismiss => [
+            "Clear selection, close menu",
+            "Bỏ chọn, đóng menu",
+            "取消选择、关闭菜单",
+        ],
+        Key::ScSearch => ["Search in folder", "Tìm trong thư mục", "在文件夹中搜索"],
+        Key::ScLink => ["Paste a share link", "Dán link chia sẻ", "粘贴分享链接"],
+        Key::ScQueue => [
+            "Show / hide transfers",
+            "Đóng / mở hàng đợi",
+            "显示 / 隐藏传输队列",
+        ],
+        Key::ScColumns => ["One / two columns", "Một cột / hai cột", "单栏 / 双栏"],
+        Key::ScSwitchPane => ["Switch pane", "Chuyển khung", "切换面板"],
+        Key::ScContextMenu => ["Context menu", "Menu chuột phải", "右键菜单"],
+        Key::RightClick => ["Right click", "Chuột phải", "右键单击"],
+        Key::ScRange => [
+            "Select a range / add one",
+            "Chọn dải / chọn thêm",
+            "范围选择 / 追加选择",
+        ],
+        Key::ScHelp => ["This list", "Bảng phím tắt", "快捷键列表"],
+
+        // ── Trạng thái rỗng / đang tải ───────────────────────────────
+        Key::EmptyTrashTitle => ["Trash is empty", "Thùng rác trống", "回收站为空"],
+        Key::EmptyTrashHint => [
+            "Items you move to the trash appear here.",
+            "Mục bạn bỏ vào thùng rác sẽ hiện ở đây.",
+            "移到回收站的项目会显示在这里。",
+        ],
+        Key::EmptyStarred => ["No starred items", "Chưa có mục gắn dấu sao", "暂无星标项目"],
+        Key::EmptyShared => [
+            "Nothing has been shared with you",
+            "Chưa có gì được chia sẻ với bạn",
+            "暂无与你共享的内容",
+        ],
+        Key::EmptyStorage => [
+            "No files are using storage",
+            "Chưa có tệp nào chiếm dung lượng",
+            "没有占用存储空间的文件",
+        ],
+        Key::EmptyFolderHint => [
+            "Drop files here, or use Upload.",
+            "Kéo tệp vào đây, hoặc bấm Tải lên.",
+            "将文件拖到此处，或点击“上传”。",
+        ],
+        Key::NoResultsHint => [
+            "Try another search, or clear the filters.",
+            "Thử từ khóa khác hoặc xóa bộ lọc.",
+            "请尝试其他关键词或清除筛选。",
+        ],
+        Key::ClearFilters => ["Clear filters", "Xóa bộ lọc", "清除筛选"],
+        Key::PasteLink => ["Paste from clipboard", "Dán từ bộ nhớ tạm", "从剪贴板粘贴"],
+        Key::LinkOpening => ["Opening link…", "Đang mở link…", "正在打开链接…"],
+        Key::ScanningFiles => ["Scanning files…", "Đang quét tệp…", "正在扫描文件…"],
+
+        // ── Lỗi, quyền và kết nối ────────────────────────────────────
+        Key::ErrOffline => ["No network connection", "Không có kết nối mạng", "没有网络连接"],
+        Key::ErrDotName => [
+            "A name can't be “.” or “..”, or end with a dot",
+            "Tên không được là “.”, “..” hoặc kết thúc bằng dấu chấm",
+            "名称不能为“.”或“..”，也不能以点结尾",
+        ],
+        Key::ErrPicker => [
+            "Couldn't open the system file dialog",
+            "Không mở được hộp thoại chọn của hệ thống",
+            "无法打开系统选择对话框",
+        ],
+        Key::ErrReadFile => ["Couldn't read the file", "Không đọc được tệp", "无法读取该文件"],
+        Key::ErrFileTooLarge => [
+            "The list file is larger than 2 MB",
+            "Tệp danh sách lớn hơn 2 MB",
+            "列表文件超过 2 MB",
+        ],
+        Key::DropBlockedViewOnly => [
+            "You can only view this folder",
+            "Bạn chỉ có quyền xem thư mục này",
+            "你对该文件夹只有查看权限",
+        ],
+        Key::ReadOnly => ["Read-only", "Chỉ đọc", "只读"],
+        Key::ReadOnlyNotice => [
+            "Read-only folder: you can't create or rename here.",
+            "Thư mục chỉ đọc: không tạo hay đổi tên được ở đây.",
+            "只读文件夹：无法在此新建或重命名。",
+        ],
+        Key::NetTimeout => ["Network timeout", "Mạng quá thời gian chờ", "网络超时"],
+        Key::NetUnreachable => ["Network unreachable", "Không truy cập được mạng", "网络不可达"],
+        Key::OfflineBanner => [
+            "Connection lost. Transfers are waiting for the network.",
+            "Mất kết nối. Các tác vụ đang chờ có mạng trở lại.",
+            "连接已断开，传输任务正在等待网络恢复。",
+        ],
+        Key::WaitingNetwork => ["Waiting for network", "Chờ kết nối", "等待网络"],
     };
     row[lang.index()]
+}
+
+/// Lý do lỗi mạng bằng ngôn ngữ đang chọn.
+pub fn net_error(lang: Lang, error: NetError) -> &'static str {
+    match error {
+        NetError::Timeout => t(lang, Key::NetTimeout),
+        NetError::Unreachable => t(lang, Key::NetUnreachable),
+    }
+}
+
+/// Thông báo khôi phục; `moved` mục phải đưa về gốc vì thư mục chứa vẫn còn trong thùng rác.
+pub fn restored(lang: Lang, count: &str, moved: usize) -> String {
+    let mut text = tf(lang, Key::ToastRestored, count);
+    if moved > 0 {
+        let moved = items(lang, moved);
+        text.push_str(&match lang {
+            Lang::En => format!(" · {moved} moved to the top level (folder still in trash)"),
+            Lang::Vi => format!(" · {moved} được đưa về gốc (thư mục chứa còn trong thùng rác)"),
+            Lang::Zh => format!(" · {moved}已移至根目录（原文件夹仍在回收站）"),
+        });
+    }
+    text
+}
+
+/// "… và 12 mục nữa"
+pub fn and_more(lang: Lang, n: usize) -> String {
+    match lang {
+        Lang::En => format!("… and {n} more"),
+        Lang::Vi => format!("… và {n} mục nữa"),
+        Lang::Zh => format!("… 另有 {n} 项"),
+    }
 }
 
 /// Chuỗi có một chỗ trống `{}` (ví dụ "Đã chọn {}").
@@ -753,15 +937,22 @@ pub fn queued_to(lang: Lang, count: &str, dest: &str) -> String {
 }
 
 /// "2 đang chạy · 1 đang chờ · 1 lỗi" (chỉ gồm các nhóm khác 0).
+/// Khi mất mạng, nhóm đang chạy được gọi là "chờ kết nối" cho khớp với từng dòng.
 pub fn queue_summary(
     lang: Lang,
     running: usize,
     queued: usize,
     paused: usize,
     failed: usize,
+    offline: bool,
 ) -> String {
+    let running_words = if offline {
+        ["waiting for network", "chờ kết nối", "等待网络"]
+    } else {
+        ["running", "đang chạy", "进行中"]
+    };
     let groups: [(usize, [&str; 3]); 4] = [
-        (running, ["running", "đang chạy", "进行中"]),
+        (running, running_words),
         (queued, ["waiting", "đang chờ", "排队中"]),
         (paused, ["paused", "tạm dừng", "已暂停"]),
         (failed, ["failed", "lỗi", "失败"]),
@@ -830,7 +1021,10 @@ pub fn smart_status(lang: Lang, detected: u32, last: Option<&str>, secs: u32) ->
             Lang::Zh => "监视中 · 暂无新文件".to_string(),
         },
         (n, Some(name)) => match lang {
-            Lang::En => format!("{n} files detected · latest {name} ({when})"),
+            Lang::En => {
+                let noun = if n == 1 { "file" } else { "files" };
+                format!("{n} {noun} detected · latest {name} ({when})")
+            }
             Lang::Vi => format!("Đã phát hiện {n} tệp · mới nhất {name} ({when})"),
             Lang::Zh => format!("已发现 {n} 个文件 · 最新 {name}（{when}）"),
         },

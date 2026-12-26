@@ -3,24 +3,29 @@
 Giao diện desktop cho trình quản lý / tải lên-xuống Google Drive. Hiện chỉ có UI + mock data.
 
 ```bash
-cargo check      # kiểm tra biên dịch
-cargo run        # chạy thử giao diện
+cargo run                       # chạy thử giao diện
+cargo test                      # bài kiểm tra
+cargo clippy --all-targets      # soát lỗi
 ```
 
-Yêu cầu: Rust stable mới (edition 2024). Lần build đầu tải và biên dịch GPUI nên khá lâu.
+Yêu cầu: **Rust 1.100 trở lên** (edition 2024). `gpui-pre` dùng vài API chỉ ổn định từ bản này, cũ hơn sẽ báo lỗi
+biên dịch (cập nhật bằng `rustup update stable`). Trên Linux cần thêm gói phát triển của `libxkbcommon` và
+`libxkbcommon-x11`. Lần build đầu tải và biên dịch GPUI nên khá lâu.
 
 ## Cấu trúc
 
 ```
 src/
 ├── main.rs          khởi tạo Application, assets, theme, mở cửa sổ
+├── assets.rs        nguồn icon: bộ mặc định + đúng các icon Lucide app dùng
 ├── app/
-│   ├── mod.rs       PeaDriveApp: state UI, dữ liệu hiển thị (rows), render gốc
+│   ├── mod.rs       PeaDriveApp: state UI, dữ liệu hiển thị (rows, có lưu lại), render gốc
+│   ├── commands.rs  nối phím tắt / menu chuột phải với thao tác
 │   ├── nav.rs       vào / ra thư mục, breadcrumb, đổi khu vực, đổi ổ đĩa
 │   ├── select.rs    chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc
 │   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
 │   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
-│   ├── link.rs      Chế độ Link: dán link, mở, thoát
+│   ├── link.rs      Chế độ Link: dán link, mở (đang tải / lỗi), thoát
 │   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
 │   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
 │   ├── settings.rs  Cài đặt hiệu năng, thư mục tải về (Đổi / Mở), kiểm tra quyền ghi
@@ -29,21 +34,21 @@ src/
 ├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
 ├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
 ├── i18n.rs          EN / VI / ZH  (thêm chuỗi: Key + một dòng trong t())
-├── keys.rs          phím tắt toàn cục (Ctrl+, / Cmd+, = Cài đặt)
+├── keys.rs          bảng phím tắt + danh sách hiện trong hộp thoại F1
 ├── format.rs        định dạng dung lượng / tốc độ / %
 ├── data/
 │   ├── models.rs    struct dữ liệu (DriveItem, TransferTask, Account, ...)
 │   └── mock.rs      MockData: cây thư mục Drive + máy tính, các thao tác ghi mock
 └── ui/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
-    ├── icons.rs     icon dùng trong app (một chỗ để đổi; cần AllAssets cho icon Lucide)
-    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, ...
+    ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
+    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
     ├── header.rs    thanh trên: thương hiệu, tài khoản, bố cục, ngôn ngữ, theme, hàng đợi, cài đặt
     ├── nav.rs       cột trái: 5 khu vực Drive
-    ├── file_list.rs    danh sách dùng chung 2 khung: tiêu đề sắp xếp, dòng, thanh công cụ
+    ├── file_list.rs    danh sách ảo dùng chung 2 khung: tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
     ├── drive_pane.rs   khung Google Drive (đường dẫn, thao tác)
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
-    ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách
+    ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
     ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
     ├── smart_menu.rs   Smart Upload: menu các thư mục đang theo dõi (trạng thái + Dừng)
@@ -56,7 +61,51 @@ src/
     └── status_bar.rs   thanh trạng thái đáy
 ```
 
+## Phím tắt
+
+Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
+
+| Thao tác | Windows / Linux | macOS |
+|---|---|---|
+| Di chuyển vùng chọn (giữ `Shift`: mở rộng) | `↑` `↓` `PageUp` `PageDown` `Home` `End` | như bên |
+| Mở thư mục | `Enter` | `Enter` |
+| Lên thư mục cha | `Backspace`, `Alt+←` | `⌘↑`, `⌫` |
+| Chọn tất cả / bỏ chọn | `Ctrl+A` / `Esc` | `⌘A` / `Esc` |
+| Thư mục mới | `Ctrl+Shift+N` | `⌘⇧N` |
+| Đổi tên | `F2` | `F2` |
+| Chuyển vào thùng rác | `Delete` | `⌘⌫`, `⌦` |
+| Tìm trong thư mục | `Ctrl+F` | `⌘F` |
+| Dán link chia sẻ | `Ctrl+L` | `⌘L` |
+| Đóng / mở hàng đợi | `Ctrl+J` | `⌘J` |
+| Một cột / hai cột | `Ctrl+\` | `⌘\` |
+| Chuyển khung | `F6` | `F6` |
+| Cài đặt | `Ctrl+,` | `⌘,` |
+
 ## Nhật ký thay đổi
+
+**Phần 8 - hoàn thiện, tối ưu**
+- **Phím tắt** (bảng ở trên) và **menu chuột phải** trên dòng / vùng trống của cả hai khung.
+- **Trạng thái rỗng, đang tải, lỗi**: lời nhắn riêng cho từng khu vực; lọc không ra kết quả có nút "Xóa bộ lọc";
+  Chế độ Link có nút dán từ bộ nhớ tạm, vòng xoay khi đang mở và báo lỗi ngay dưới ô dán; mất kết nối có nút "Thử lại",
+  tác vụ chuyển sang "Chờ kết nối".
+- **Danh sách ảo** cho hai khung và hàng đợi: chỉ dựng các dòng đang thấy (dữ liệu giả lập có thư mục
+  "Drone Library" 5.001 mục để thử). Danh sách dòng chỉ tính lại khi dữ liệu, bộ lọc hoặc cách sắp xếp đổi.
+- **Quét tệp thả vào chạy nền** (tối đa 1.000.000 mục, không đi theo liên kết tượng trưng bên trong) nên giao diện
+  không đơ với thư mục lớn.
+- **Chọn theo `.txt`** đọc tệp thật (tối đa 2 MiB, UTF-8 hoặc UTF-16). Mỗi tên cách nhau bằng xuống dòng, dấu phẩy
+  hoặc chấm phẩy; không tách theo dấu cách.
+- Hộp thoại đặt tên bôi đen sẵn tên (đổi tên tệp thì chừa phần đuôi). Chiều cao hàng đợi co theo cửa sổ.
+- Chỉ nhúng những icon đang dùng thay cho `AllAssets`; bản release bật `lto` và `strip`.
+
+**Sửa lỗi**
+- Không biên dịch được: `ui/about.rs` thiếu `Sizable`.
+- Bật "Chỉ mục tôi sở hữu" rồi sang "Được chia sẻ với tôi" / Chế độ Link: danh sách trống mà nút lại bị khóa.
+- `Backspace` trong Chế độ Link làm mất đường dẫn Drive đang mở.
+- Thư mục chỉ xem trong "Drive của tôi" vẫn nhận tệp thả vào.
+- Giữ nguyên tên khi đổi tên vẫn báo "đã đổi tên"; tên `.`, `..` hoặc có ký tự điều khiển được chấp nhận.
+- "Mở thư mục" chỉ bôi đen thư mục trong thư mục cha thay vì mở nó.
+- Hộp thoại chọn của hệ điều hành không mở được thì im lặng.
+- Bắt buộc cập nhật khi đang mở hộp thoại: hộp thoại nằm đè lên lớp khóa.
 
 **Phần 7 - hộp thoại hệ thống**
 - **Modal Cài đặt** (nút bánh răng hoặc `Ctrl+,` / `Cmd+,`): số worker mỗi tệp, kích thước chunk (MiB), ring buffer (MiB),
@@ -145,25 +194,23 @@ src/
 | 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đã build) |
 | 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
 | 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong (đã build) |
-| 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | |
-| 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | |
-| 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | |
+| 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | xong (đã build) |
+| 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | xong (đã build) |
+| 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | xong (đã build, mới thử trên Linux) |
 
-## Còn là "mock" (sẽ thay ở các phần sau)
+## Còn là "mock" (chờ nối backend thật)
 
-- Bấm chip tài khoản: xoay vòng tài khoản (Phần 3 thay bằng popup).
-- Bấm chấm kết nối: đổi giữa sẵn sàng / mất kết nối để xem giao diện (chỉ để thử).
-- Tải lên / thả tệp / kéo giữa hai khung chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật,
-  duyệt tối đa 20.000 mục mỗi thư mục). Hàng đợi chạy bằng bộ mô phỏng (`MockData::tick_transfers`):
-  bản thật nhận tiến độ từ bộ truyền tải, các hàm `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
-- "Chọn tệp .txt…" giả lập việc chọn tệp bằng vài tên đang hiển thị + một tên không tồn tại; bản thật mở hộp thoại hệ điều hành.
-- Tải xuống / Tải lên chỉ thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
-- Cập nhật phiên bản: trạng thái do nút DEV trong hộp thoại Giới thiệu đặt (bản thật: máy chủ báo); "tải" bản cập nhật
+- Cây thư mục Drive / máy tính và tài khoản là dữ liệu giả. Thêm tài khoản coi như Google đã xác thực xong; link được
+  nhận dạng bằng mẫu URL rồi sinh nội dung giả sau khoảng 600 ms (bản thật: OAuth qua trình duyệt, gọi Drive API
+  theo id trong link và báo lỗi quyền truy cập).
+- Tải lên / tải xuống / thả tệp chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật).
+  Hàng đợi chạy bằng bộ mô phỏng `MockData::tick_transfers`: bản thật nhận tiến độ từ bộ truyền tải, các hàm
+  `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
+- Mất kết nối: ở bản debug, bấm chấm kết nối ở thanh trạng thái để thử.
+- Cập nhật phiên bản: trạng thái do nút DEV (chỉ có ở bản debug) trong hộp thoại Giới thiệu đặt; "tải" bản cập nhật
   là tiến độ giả 6 giây và "Khởi động lại" chỉ đặt lại trạng thái.
 - Quyền ghi của thư mục ở khung Máy tính lấy từ dữ liệu mock (`LocalEntry::writable`); thư mục tải về mặc định
   được kiểm tra thật nếu tồn tại (thử tạo một tệp tạm), không thì dùng quy tắc theo tên.
 - Bốn thông số Cài đặt đã lưu được nhưng chỉ "số tệp song song" có tác dụng với hàng đợi mô phỏng.
 - Smart Upload chưa theo dõi hệ thống tệp thật: `MockData::tick_smart_upload` giả lập việc phát hiện tệp mới
   (bản thật: bộ theo dõi hệ thống tệp, chỉ lấy tệp xuất hiện sau khi bắt đầu theo dõi và đã ghi xong).
-- Thêm tài khoản coi như Google đã xác thực xong; link được nhận dạng bằng mẫu URL rồi sinh nội dung giả
-  (bản thật: OAuth qua trình duyệt, gọi Drive API theo id trong link và báo lỗi quyền truy cập).

@@ -1,18 +1,24 @@
 //! Thao tác file trên dữ liệu giả lập: tạo thư mục, đổi tên, chia sẻ link, thùng rác,
 //! khôi phục, xóa vĩnh viễn, tải xuống / tải lên (đưa vào hàng đợi), chọn theo danh sách tên.
 //!
-//! Mỗi `action_*` quyết định mở hộp thoại nào (xem `ui/dialogs.rs`) và việc cần làm khi người dùng
-//! xác nhận. Khi nối Drive thật chỉ cần thay phần ghi vào `self.data` bằng lời gọi API.
+//! Mỗi `action_*` tự kiểm tra điều kiện (khu vực, quyền, Chế độ Link) vì có thể được gọi từ nút,
+//! phím tắt hoặc menu chuột phải; sau đó mới mở hộp thoại (xem `ui/dialogs.rs`) hoặc ghi vào
+//! `self.data`. Khi nối Drive thật chỉ cần thay phần ghi vào `self.data` bằng lời gọi API.
 
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
 use super::PeaDriveApp;
-use crate::data::{Direction, TaskStatus, TransferTask};
-use crate::i18n::{Key, fallback_desc, fallback_title, import_result, items, queued_to, t, tf};
-use crate::rows::{Row, name_matches};
+use crate::data::{Direction, ItemKind};
+use crate::i18n::{
+    Key, fallback_desc, fallback_title, import_result, items, queued_to, restored, t, tf,
+};
+use crate::rows::{NameIndex, Row, split_name_list};
 use crate::state::{DriveArea, PaneKind};
 use crate::ui::dialogs::{ConfirmFn, NameSubmit};
 
@@ -27,7 +33,47 @@ pub(crate) struct DownloadTarget {
 /// Ký tự không hợp lệ trong tên tệp / thư mục trên máy tính (Windows).
 const INVALID_LOCAL_CHARS: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
+/// Tệp danh sách tên lớn hơn mức này bị từ chối (một tệp `.txt` bình thường chỉ vài KB).
+const MAX_LIST_BYTES: u64 = 2 * 1024 * 1024;
+
 impl PeaDriveApp {
+    // ── Điều kiện ─────────────────────────────────────────────────────────
+
+    /// Khung Drive đang ở nơi tạo / tải lên được: "Drive của tôi", không phải Chế độ Link.
+    pub(crate) fn drive_area_is_editable(&self) -> bool {
+        !self.link_mode && self.area == DriveArea::MyDrive
+    }
+
+    /// Thư mục Drive này có nhận mục mới không? (`None` = gốc "Drive của tôi").
+    pub(crate) fn drive_folder_writable(&self, folder: Option<u32>) -> bool {
+        folder.is_none_or(|id| {
+            self.data
+                .drive_item(id)
+                .is_none_or(|item| item.access.can_modify())
+        })
+    }
+
+    /// Tạo thư mục / tải lên được vào thư mục Drive đang mở?
+    pub(crate) fn drive_can_add(&self) -> bool {
+        self.drive_area_is_editable()
+            && self.drive_folder_writable(self.current_drive_path().last().copied())
+    }
+
+    /// Tạo thư mục được trong thư mục máy tính đang mở?
+    pub(crate) fn local_can_add(&self) -> bool {
+        !self.local_show_drives && self.local_folder_writable(self.local_path.last().copied())
+    }
+
+    /// Đang xem thùng rác?
+    pub(crate) fn in_trash(&self) -> bool {
+        !self.link_mode && self.area == DriveArea::Trash
+    }
+
+    /// Các mục Drive đang xem có sửa được không (không phải nội dung link, không nằm trong thùng rác)?
+    pub(crate) fn drive_items_are_live(&self) -> bool {
+        !self.link_mode && self.area != DriveArea::Trash
+    }
+
     // ── Tạo thư mục ───────────────────────────────────────────────────────
 
     pub(crate) fn action_new_folder(
@@ -36,7 +82,11 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if kind == PaneKind::Drive && self.link_mode {
+        let allowed = match kind {
+            PaneKind::Drive => self.drive_can_add(),
+            PaneKind::Local => self.local_can_add(),
+        };
+        if !allowed {
             return;
         }
         let lang = self.lang;
@@ -47,6 +97,8 @@ impl PeaDriveApp {
                   cx: &mut Context<PeaDriveApp>|
                   -> bool { this.create_folder(kind, name, window, cx) },
         );
+        let default_name = t(lang, Key::DefaultFolderName).to_string();
+        let select_to = default_name.len();
         self.open_name_dialog(
             window,
             cx,
@@ -54,7 +106,8 @@ impl PeaDriveApp {
             None,
             t(lang, Key::Create),
             t(lang, Key::Cancel),
-            t(lang, Key::DefaultFolderName).to_string(),
+            default_name,
+            select_to,
             submit,
         );
     }
@@ -97,19 +150,31 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if kind == PaneKind::Drive && self.link_mode {
+        let allowed = match kind {
+            PaneKind::Drive => self.drive_items_are_live(),
+            PaneKind::Local => !self.local_show_drives,
+        };
+        if !allowed {
             return;
         }
         let lang = self.lang;
         let rows = self.selected_rows(kind, cx);
-        let Some(row) = rows.first() else {
+        let [row] = rows.as_slice() else {
             return;
         };
-        if rows.len() != 1 || !row.can_modify {
+        if !row.can_modify {
             return;
         }
         let id = row.id;
         let current = row.name.clone();
+        // Với tệp chỉ bôi đen phần tên, giữ nguyên đuôi (như Explorer / Finder).
+        let select_to = match row.kind {
+            ItemKind::Folder => current.len(),
+            _ => current
+                .rfind('.')
+                .filter(|&dot| dot > 0)
+                .unwrap_or(current.len()),
+        };
         let submit: NameSubmit = Rc::new(
             move |this: &mut PeaDriveApp,
                   name: String,
@@ -125,6 +190,7 @@ impl PeaDriveApp {
             t(lang, Key::Save),
             t(lang, Key::Cancel),
             current,
+            select_to,
             submit,
         );
     }
@@ -139,6 +205,14 @@ impl PeaDriveApp {
     ) -> bool {
         let lang = self.lang;
         let name = name.trim().to_string();
+        // Giữ nguyên tên thì chỉ đóng hộp thoại, không báo "đã đổi tên".
+        let unchanged = match kind {
+            PaneKind::Drive => self.data.drive_item(id).is_some_and(|i| i.name == name),
+            PaneKind::Local => self.data.local_entry(id).is_some_and(|e| e.name == name),
+        };
+        if unchanged {
+            return true;
+        }
         if let Err(message) = self.check_name(kind, &name, Some(id)) {
             window.push_notification(Notification::error(message), cx);
             return false;
@@ -159,15 +233,12 @@ impl PeaDriveApp {
         kind: PaneKind,
         name: &str,
         exclude: Option<u32>,
-    ) -> Result<(), &'static str> {
+    ) -> std::result::Result<(), &'static str> {
         let lang = self.lang;
-        if name.is_empty() {
-            return Err(t(lang, Key::ErrEmptyName));
+        if let Some(key) = name_error(kind, name) {
+            return Err(t(lang, key));
         }
         if kind == PaneKind::Local {
-            if name.chars().any(|c| INVALID_LOCAL_CHARS.contains(&c)) {
-                return Err(t(lang, Key::ErrInvalidName));
-            }
             let parent = self.local_path.last().copied();
             if self
                 .data
@@ -182,7 +253,7 @@ impl PeaDriveApp {
     // ── Chia sẻ link ──────────────────────────────────────────────────────
 
     pub(crate) fn action_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
+        if !self.drive_items_are_live() {
             return;
         }
         let rows = self.selected_rows(PaneKind::Drive, cx);
@@ -199,7 +270,7 @@ impl PeaDriveApp {
     // ── Thùng rác ─────────────────────────────────────────────────────────
 
     pub(crate) fn action_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
+        if !self.drive_items_are_live() {
             return;
         }
         let lang = self.lang;
@@ -215,8 +286,9 @@ impl PeaDriveApp {
             move |this: &mut PeaDriveApp,
                   window: &mut Window,
                   cx: &mut Context<PeaDriveApp>| {
-                this.data.set_trashed(&ids, true);
+                this.data.trash_drive_items(&ids);
                 this.drive_list.selected.clear();
+                this.prune_paths();
                 let message = tf(this.lang, Key::ToastTrashed, &count);
                 window.push_notification(Notification::success(message), cx);
                 cx.notify();
@@ -235,7 +307,7 @@ impl PeaDriveApp {
     }
 
     pub(crate) fn action_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
+        if !self.in_trash() {
             return;
         }
         let lang = self.lang;
@@ -244,15 +316,15 @@ impl PeaDriveApp {
             return;
         }
         let ids: Vec<u32> = rows.iter().map(|r| r.id).collect();
-        self.data.set_trashed(&ids, false);
+        let moved = self.data.restore_drive_items(&ids);
         self.drive_list.selected.clear();
-        let message = tf(lang, Key::ToastRestored, &items(lang, ids.len()));
+        let message = restored(lang, &items(lang, ids.len()), moved);
         window.push_notification(Notification::success(message), cx);
         cx.notify();
     }
 
     pub(crate) fn action_delete_forever(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
+        if !self.in_trash() {
             return;
         }
         let lang = self.lang;
@@ -270,6 +342,7 @@ impl PeaDriveApp {
                   cx: &mut Context<PeaDriveApp>| {
                 this.data.delete_drive_items(&ids);
                 this.drive_list.selected.clear();
+                this.prune_paths();
                 let message = tf(this.lang, Key::ToastDeleted, &count);
                 window.push_notification(Notification::success(message), cx);
                 cx.notify();
@@ -287,11 +360,57 @@ impl PeaDriveApp {
         );
     }
 
+    /// Dọn sạch thùng rác (xác nhận trước).
+    pub(crate) fn action_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.in_trash() {
+            return;
+        }
+        let lang = self.lang;
+        let ids = self.data.trashed_ids();
+        if ids.is_empty() {
+            return;
+        }
+
+        let on_ok: ConfirmFn = Rc::new(
+            move |this: &mut PeaDriveApp,
+                  window: &mut Window,
+                  cx: &mut Context<PeaDriveApp>| {
+                this.data.delete_drive_items(&ids);
+                this.drive_list.selected.clear();
+                this.prune_paths();
+                let message = t(this.lang, Key::ToastTrashEmptied);
+                window.push_notification(Notification::success(message), cx);
+                cx.notify();
+            },
+        );
+        self.open_confirm_dialog(
+            window,
+            cx,
+            t(lang, Key::ConfirmEmptyTitle).to_string(),
+            t(lang, Key::ConfirmDeleteDesc).to_string(),
+            t(lang, Key::EmptyTrash),
+            t(lang, Key::Cancel),
+            true,
+            on_ok,
+        );
+    }
+
+    /// Sau khi xóa / bỏ vào thùng rác: đường dẫn đang mở không được trỏ vào thư mục không còn nữa.
+    fn prune_paths(&mut self) {
+        let mine = self.data.live_path_len(&self.my_path);
+        self.my_path.truncate(mine);
+        let shared = self.data.live_path_len(&self.shared_path);
+        self.shared_path.truncate(shared);
+    }
+
     // ── Tải xuống / tải lên (đưa vào hàng đợi) ────────────────────────────
 
     /// Tải các mục Drive đang chọn về máy: vào thư mục đang mở ở khung Máy tính (chế độ 2 cột)
     /// hoặc thư mục tải về mặc định (chế độ 1 cột).
     pub(crate) fn action_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_trash() {
+            return;
+        }
         let rows = self.selected_rows(PaneKind::Drive, cx);
         if rows.is_empty() {
             return;
@@ -317,14 +436,11 @@ impl PeaDriveApp {
 
     /// Thư mục cục bộ (mock) có quyền ghi không? Gốc ổ đĩa coi như ghi được.
     pub(crate) fn local_folder_writable(&self, folder: Option<u32>) -> bool {
-        match folder {
-            Some(id) => self
-                .data
+        folder.is_none_or(|id| {
+            self.data
                 .local_entry(id)
-                .map(|entry| entry.writable)
-                .unwrap_or(true),
-            None => true,
-        }
+                .is_none_or(|entry| entry.writable)
+        })
     }
 
     /// Bắt đầu một lượt tải xuống. Ghi được thì đưa vào hàng đợi ngay; không có quyền ghi thì mở
@@ -379,7 +495,8 @@ impl PeaDriveApp {
             } else {
                 row.size.unwrap_or(0)
             };
-            self.enqueue(row.name.clone(), Direction::Download, account.clone(), total);
+            self.data
+                .enqueue(row.name.clone(), Direction::Download, account.clone(), total);
         }
         let message = queued_to(lang, &items(lang, rows.len()), dest_label);
         window.push_notification(Notification::success(message), cx);
@@ -388,7 +505,8 @@ impl PeaDriveApp {
 
     /// Tải các mục đang chọn ở khung Máy tính lên thư mục Drive đang mở.
     pub(crate) fn action_upload_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.drive_area_is_editable() {
+        // Chỉ khi cả hai khung đang hiện: vùng chọn của khung đã ẩn không được tác động.
+        if !self.layout.is_dual() || self.local_show_drives || !self.drive_can_add() {
             return;
         }
         let lang = self.lang;
@@ -403,25 +521,20 @@ impl PeaDriveApp {
             } else {
                 row.size.unwrap_or(0)
             };
-            self.enqueue(row.name.clone(), Direction::Upload, account.clone(), total);
+            self.data
+                .enqueue(row.name.clone(), Direction::Upload, account.clone(), total);
         }
         let message = tf(lang, Key::ToastQueued, &items(lang, rows.len()));
         window.push_notification(Notification::success(message), cx);
         cx.notify();
     }
 
-    pub(crate) fn enqueue(&mut self, name: String, direction: Direction, account: String, total: u64) {
-        let id = self.data.next_task_id();
-        self.data.tasks.push(TransferTask {
-            id,
-            name,
-            direction,
-            account,
-            total,
-            done: 0,
-            speed: 0,
-            status: TaskStatus::Queued,
-        });
+    /// Tổng dung lượng một thư mục của khung Drive (nội dung link hoặc Drive của tài khoản).
+    pub(crate) fn drive_folder_total(&self, id: u32) -> u64 {
+        match &self.link {
+            Some(link) => link.folder_size(id),
+            None => self.data.folder_size(id),
+        }
     }
 
     // ── Chọn theo danh sách tên (.txt) ────────────────────────────────────
@@ -432,27 +545,46 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_import_dialog(kind, String::new(), window, cx);
+        if kind == PaneKind::Local && self.local_show_drives {
+            return;
+        }
+        self.open_import_dialog(kind, window, cx);
     }
 
-    /// Nút "Chọn tệp .txt…" trong hộp thoại.
-    /// MOCK: giả lập việc đã chọn một tệp .txt bằng vài tên đang hiển thị + một tên không tồn tại.
-    /// Bản thật: mở hộp thoại chọn tệp của hệ điều hành, đọc nội dung rồi truyền vào `open_import_dialog`.
+    /// Nút "Chọn tệp .txt…" trong hộp thoại: đọc tệp (chạy nền) rồi đổ nội dung vào ô nhập.
     pub(crate) fn action_import_pick(
         &mut self,
-        kind: PaneKind,
+        state: Entity<TextareaState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rows = self.rows(kind, cx);
-        let mut lines: Vec<String> = rows
-            .iter()
-            .filter(|r| !r.is_folder())
-            .take(3)
-            .map(|r| r.name.clone())
-            .collect();
-        lines.push("missing_take_07.MOV".to_string());
-        self.open_import_dialog(kind, lines.join("\n"), window, cx);
+        let lang = self.lang;
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t(lang, Key::PickTxt).into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = match picked_paths(prompt.await) {
+                Ok(paths) => {
+                    let Some(path) = paths.and_then(|p| p.into_iter().next()) else {
+                        return;
+                    };
+                    cx.background_executor()
+                        .spawn(async move { read_name_list(&path) })
+                        .await
+                }
+                Err(()) => Err(Key::ErrPicker),
+            };
+            let _ = this.update_in(cx, |this, window, cx| match outcome {
+                Ok(text) => state.update(cx, |state, cx| state.set_value(text, window, cx)),
+                Err(key) => {
+                    window.push_notification(Notification::error(t(this.lang, key)), cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Tick các dòng có tên khớp danh sách. Trả về `false` (giữ hộp thoại mở) nếu danh sách rỗng.
@@ -464,40 +596,37 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let lang = self.lang;
-
-        let mut wanted: Vec<String> = Vec::new();
-        for line in text.lines() {
-            let name = line.trim();
-            if !name.is_empty() && !wanted.iter().any(|w| w.eq_ignore_ascii_case(name)) {
-                wanted.push(name.to_string());
-            }
-        }
+        let wanted = split_name_list(text);
         if wanted.is_empty() {
             window.push_notification(Notification::warning(t(lang, Key::ToastImportEmpty)), cx);
             return false;
         }
 
         let rows = self.rows(kind, cx);
-        let mut matched_ids: Vec<u32> = Vec::new();
+        let index = NameIndex::new(&rows);
+        let mut matched: Vec<u32> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
         for name in &wanted {
-            let hits: Vec<u32> = rows
-                .iter()
-                .filter(|r| name_matches(&r.name, name))
-                .map(|r| r.id)
-                .collect();
+            let hits = index.find(name);
             if hits.is_empty() {
                 missing.push(name.clone());
             } else {
-                matched_ids.extend(hits);
+                matched.extend(hits);
             }
         }
 
+        let total = wanted.len();
         let list = self.pane_list_mut(kind);
-        list.selected = matched_ids.iter().copied().collect();
-        list.anchor = matched_ids.first().copied();
+        list.selected = matched.into_iter().collect();
+        // Cuộn tới dòng khớp đầu tiên để người dùng thấy kết quả ngay.
+        let first = rows.iter().position(|r| list.selected.contains(&r.id));
+        list.anchor = first.map(|ix| rows[ix].id);
+        list.cursor = list.anchor;
+        if let Some(ix) = first {
+            list.scroll.scroll_to_item(ix, ScrollStrategy::Center);
+        }
 
-        let message = import_result(lang, wanted.len() - missing.len(), wanted.len(), &missing);
+        let message = import_result(lang, total - missing.len(), total, &missing);
         let note = if missing.is_empty() {
             Notification::success(message)
         } else {
@@ -507,53 +636,75 @@ impl PeaDriveApp {
         cx.notify();
         true
     }
+}
 
-    /// Khung Drive có cho tạo thư mục / tải lên không? Không ở Chế độ Link và đang ở "Drive của tôi".
-    pub(crate) fn drive_area_is_editable(&self) -> bool {
-        !self.link_mode && self.area == DriveArea::MyDrive
+/// Lỗi của một tên mới (chưa xét trùng tên).
+fn name_error(kind: PaneKind, name: &str) -> Option<Key> {
+    if name.is_empty() {
+        return Some(Key::ErrEmptyName);
     }
-
-    /// Tổng dung lượng một thư mục của khung Drive (nội dung link hoặc Drive của tài khoản).
-    pub(crate) fn drive_folder_total(&self, id: u32) -> u64 {
-        match &self.link {
-            Some(link) => link.folder_size(id),
-            None => self.data.folder_size(id),
+    if name == "." || name == ".." {
+        return Some(Key::ErrDotName);
+    }
+    if name.chars().any(char::is_control) {
+        return Some(Key::ErrInvalidName);
+    }
+    if kind == PaneKind::Local {
+        if name.chars().any(|c| INVALID_LOCAL_CHARS.contains(&c)) {
+            return Some(Key::ErrInvalidName);
+        }
+        // Windows tự bỏ dấu chấm ở cuối tên.
+        if name.ends_with('.') {
+            return Some(Key::ErrDotName);
         }
     }
+    None
+}
 
-    /// Dọn sạch thùng rác (xác nhận trước).
-    pub(crate) fn action_empty_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
-            return;
-        }
-        let lang = self.lang;
-        let ids = self.data.trashed_ids();
-        if ids.is_empty() {
-            return;
-        }
-
-        let on_ok: ConfirmFn = Rc::new(
-            move |this: &mut PeaDriveApp,
-                  window: &mut Window,
-                  cx: &mut Context<PeaDriveApp>| {
-                this.data.delete_drive_items(&ids);
-                this.drive_list.selected.clear();
-                let message = t(this.lang, Key::ToastTrashEmptied);
-                window.push_notification(Notification::success(message), cx);
-                cx.notify();
-            },
-        );
-        self.open_confirm_dialog(
-            window,
-            cx,
-            t(lang, Key::ConfirmEmptyTitle).to_string(),
-            t(lang, Key::ConfirmDeleteDesc).to_string(),
-            t(lang, Key::EmptyTrash),
-            t(lang, Key::Cancel),
-            true,
-            on_ok,
-        );
+/// Kết quả của `cx.prompt_for_paths`: `Ok(None)` = người dùng bấm Hủy,
+/// `Err` = không mở được hộp thoại của hệ điều hành.
+pub(crate) fn picked_paths<E, F>(
+    outcome: std::result::Result<std::result::Result<Option<Vec<PathBuf>>, F>, E>,
+) -> std::result::Result<Option<Vec<PathBuf>>, ()> {
+    match outcome {
+        Ok(Ok(paths)) => Ok(paths),
+        _ => Err(()),
     }
+}
+
+fn read_name_list(path: &Path) -> std::result::Result<String, Key> {
+    let file = std::fs::File::open(path).map_err(|_| Key::ErrReadFile)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LIST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Key::ErrReadFile)?;
+    if bytes.len() as u64 > MAX_LIST_BYTES {
+        return Err(Key::ErrFileTooLarge);
+    }
+    decode_text(&bytes).ok_or(Key::ErrReadFile)
+}
+
+/// UTF-8 (có hoặc không BOM) hoặc UTF-16 có BOM (kiểu "Unicode" của Notepad).
+fn decode_text(bytes: &[u8]) -> Option<String> {
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => decode_utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => decode_utf16(rest, u16::from_be_bytes),
+        _ => {
+            let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+            std::str::from_utf8(body).ok().map(str::to_string)
+        }
+    }
+}
+
+fn decode_utf16(bytes: &[u8], word: fn([u8; 2]) -> u16) -> Option<String> {
+    if !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| word([pair[0], pair[1]]))
+        .collect();
+    String::from_utf16(&units).ok()
 }
 
 /// Link chia sẻ giả lập (định dạng giống link Drive thật).
@@ -567,5 +718,40 @@ fn mock_share_link(row: &Row) -> String {
         format!("https://drive.google.com/drive/folders/{token}?usp=sharing")
     } else {
         format!("https://drive.google.com/file/d/{token}/view?usp=sharing")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Không `use super::*`: `gpui_kit::*` kéo theo macro `test` của GPUI, che mất `#[test]` chuẩn.
+    use super::{Key, PaneKind, decode_text, name_error};
+
+    #[test]
+    fn names_are_checked_per_pane() {
+        assert_eq!(name_error(PaneKind::Drive, ""), Some(Key::ErrEmptyName));
+        assert_eq!(name_error(PaneKind::Drive, ".."), Some(Key::ErrDotName));
+        assert_eq!(name_error(PaneKind::Drive, "a\nb"), Some(Key::ErrInvalidName));
+        // Drive cho phép ký tự mà Windows cấm.
+        assert_eq!(name_error(PaneKind::Drive, "Ngày 1/3: nháp."), None);
+        assert_eq!(name_error(PaneKind::Local, "a/b"), Some(Key::ErrInvalidName));
+        assert_eq!(name_error(PaneKind::Local, "nháp."), Some(Key::ErrDotName));
+        assert_eq!(name_error(PaneKind::Local, "Nháp 2.txt"), None);
+    }
+
+    #[test]
+    fn list_files_may_be_utf8_or_utf16() {
+        let text = "Cảnh 1.mov\nCảnh 2.mov";
+        let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+        utf8_bom.extend_from_slice(text.as_bytes());
+        let mut utf16le = vec![0xFF, 0xFE];
+        utf16le.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        let mut utf16be = vec![0xFE, 0xFF];
+        utf16be.extend(text.encode_utf16().flat_map(u16::to_be_bytes));
+        for bytes in [text.as_bytes().to_vec(), utf8_bom, utf16le, utf16be] {
+            assert_eq!(decode_text(&bytes).as_deref(), Some(text));
+        }
+        // Tệp nhị phân và UTF-16 bị cụt đều bị từ chối.
+        assert_eq!(decode_text(&[0x50, 0x4B, 0x03, 0x04, 0xC3]), None);
+        assert_eq!(decode_text(&[0xFF, 0xFE, 0x41]), None);
     }
 }

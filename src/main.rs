@@ -1,10 +1,8 @@
 // Ẩn cửa sổ console trên Windows khi build release.
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
-// Đang dựng khung theo từng phần: nhiều struct/enum mock sẽ được dùng ở các phần sau.
-// Gỡ dòng này ở phần cuối cùng để dọn code thừa.
-#![allow(dead_code)]
 
 mod app;
+mod assets;
 mod data;
 mod format;
 mod i18n;
@@ -22,12 +20,12 @@ use crate::app::PeaDriveApp;
 
 fn main() {
     gpui_kit::application()
-        // Toàn bộ catalog Lucide (1.830 icon, ~+1 MiB). Phần 8 có thể thu nhỏ bằng `icon_assets!`.
-        .with_assets(gpui_kit::assets::AllAssets)
+        // Bộ icon mặc định + đúng những icon Lucide đang dùng (xem `ui/icons.rs`).
+        .with_assets(assets::AppAssets)
         .run(|cx| {
             // Bắt buộc gọi trước khi dùng bất kỳ component nào.
             gpui_kit::init(cx);
-            // Phím tắt toàn cục (Ctrl+, = Cài đặt).
+            // Phím tắt (bảng đầy đủ: F1).
             keys::bind_keys(cx);
             // `init` đặt Light mặc định -> peaDrive mở bằng Dark, người dùng đổi được ở header.
             Theme::change(ThemeMode::Dark, None, cx);

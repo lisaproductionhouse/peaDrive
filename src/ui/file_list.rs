@@ -1,25 +1,35 @@
 //! Danh sách dùng chung cho cả hai khung: thanh công cụ danh sách (tìm kiếm, lọc, chọn nhanh),
-//! tiêu đề cột (bấm để sắp xếp), thân danh sách và từng dòng.
-//! Logic chọn / sắp xếp nằm ở `app/select.rs`.
+//! tiêu đề cột (bấm để sắp xếp), thân danh sách (danh sách ảo: chỉ dựng các dòng đang thấy),
+//! menu chuột phải và các màn hình rỗng. Logic chọn / sắp xếp nằm ở `app/select.rs`.
 
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::component::{
-    Icon, IconName, Selectable as _, Sizable as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
+    Icon, IconName, Selectable as _, Sizable as _,
+    button::Button,
+    h_flex,
+    input::Input,
+    menu::{ContextMenuExt as _, PopupMenu},
+    scroll::ScrollableElement as _,
+    spinner::Spinner,
+    tooltip::Tooltip,
+    v_flex,
 };
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::format::format_size;
 use crate::i18n::{Key, items, t, tf};
+use crate::keys;
 use crate::rows::Row;
 use crate::state::{DriveArea, PaneKind, SortDir, SortKey};
 use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{
-    CheckState, ClickHandler, action_button, check_box, empty_state, file_badge,
+    CheckState, ClickHandler, action_button, check_box, empty_view, file_badge,
 };
 
 impl PeaDriveApp {
@@ -78,7 +88,7 @@ impl PeaDriveApp {
                     // "Được chia sẻ với tôi" toàn là mục của người khác: lọc này vô nghĩa.
                     self.area == DriveArea::SharedWithMe,
                 )
-                .selected(self.owned_only)
+                .selected(self.owned_filter_active())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.toggle_owned_only(cx);
                 })),
@@ -118,7 +128,7 @@ impl PeaDriveApp {
         &self,
         pal: Palette,
         kind: PaneKind,
-        rows: &[Row],
+        rows: &Rc<Vec<Row>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         v_flex()
@@ -153,7 +163,8 @@ impl PeaDriveApp {
             .h(px(30.))
             .w_full()
             .flex_none()
-            .px_3()
+            .pl_3()
+            .pr_4()
             .gap_3()
             .items_center()
             .border_b_1()
@@ -219,57 +230,245 @@ impl PeaDriveApp {
         cell
     }
 
+    /// Thân danh sách: danh sách ảo (hoặc màn hình rỗng), thanh cuộn và menu chuột phải.
     fn list_body(
         &self,
         pal: Palette,
         kind: PaneKind,
-        rows: &[Row],
+        rows: &Rc<Vec<Row>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let lang = self.lang;
-        // Id đổi theo thư mục đang mở => vào thư mục khác thì danh sách cuộn về đầu.
-        let scope: usize = match kind {
-            PaneKind::Drive => {
-                (self.area as usize) * 100_000
-                    + self.current_drive_path().last().copied().unwrap_or(0) as usize
-            }
-            PaneKind::Local => {
-                self.local_volume * 100_000 + self.local_path.last().copied().unwrap_or(0) as usize
-            }
+        let list = self.pane_list(kind);
+        let (body_id, rows_id) = match kind {
+            PaneKind::Drive => ("drive-list-body", "drive-rows"),
+            PaneKind::Local => ("local-list-body", "local-rows"),
         };
 
-        // Các dòng đang chọn (đang hiển thị): nếu kéo một dòng thuộc nhóm này thì mang theo cả nhóm.
-        let list = self.pane_list(kind);
-        let drag_ids: Arc<[u32]> = rows
-            .iter()
-            .filter(|r| list.selected.contains(&r.id))
-            .map(|r| r.id)
-            .collect::<Vec<_>>()
-            .into();
+        let content = if rows.is_empty() {
+            self.empty_list(pal, kind, cx)
+        } else {
+            // Các dòng đang chọn (đang hiển thị): kéo một dòng thuộc nhóm này thì mang theo cả nhóm.
+            let drag_ids: Arc<[u32]> = rows
+                .iter()
+                .filter(|r| list.selected.contains(&r.id))
+                .map(|r| r.id)
+                .collect();
+            let shared = rows.clone();
+            uniform_list(
+                rows_id,
+                rows.len(),
+                cx.processor(move |this, range: Range<usize>, _, cx| {
+                    range
+                        .filter_map(|ix| shared.get(ix))
+                        .map(|row| this.list_row(pal, kind, row, &drag_ids, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&list.scroll)
+            .size_full()
+            .into_any_element()
+        };
 
-        let mut body = v_flex()
-            .id(("list-body", scope))
+        let mut body = div()
+            .id(body_id)
+            .relative()
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scroll();
-        if rows.is_empty() {
-            let waiting_for_link = kind == PaneKind::Drive && self.link_mode && self.link.is_none();
-            let filtered = !self.search_query(kind, cx).is_empty()
-                || (kind == PaneKind::Drive && self.owned_only);
-            let text = if waiting_for_link {
-                t(lang, Key::LinkEmptyHint)
-            } else if filtered {
-                t(lang, Key::NoResults)
-            } else {
-                t(lang, Key::EmptyFolder)
-            };
-            body = body.child(empty_state(pal, text));
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| {
+                    this.list_right_mouse_down(kind, cx);
+                }),
+            )
+            .child(content);
+        if !rows.is_empty() {
+            body = body.vertical_scrollbar(&list.scroll);
         }
-        for (ix, row) in rows.iter().enumerate() {
-            body = body.child(self.list_row(pal, kind, row, ix, &drag_ids, cx));
+
+        let view = cx.entity();
+        body.context_menu(move |menu, _, cx| view.read(cx).list_menu(menu, kind, cx))
+            .into_any_element()
+    }
+
+    /// Danh sách không có dòng nào: nói rõ vì sao và làm gì tiếp.
+    fn empty_list(&self, pal: Palette, kind: PaneKind, cx: &mut Context<Self>) -> AnyElement {
+        let lang = self.lang;
+        let large = |icon: Icon| icon.with_size(px(28.));
+
+        if kind == PaneKind::Drive && self.link_mode && self.link.is_none() {
+            if self.link_loading {
+                return empty_view(
+                    pal,
+                    Spinner::new().large(),
+                    t(lang, Key::LinkOpening),
+                    None,
+                    None,
+                )
+                .into_any_element();
+            }
+            let paste = Button::new("link-paste")
+                .small()
+                .icon(icons::paste())
+                .label(t(lang, Key::PasteLink))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.paste_link(window, cx);
+                }));
+            return empty_view(
+                pal,
+                large(icons::link_mode()),
+                t(lang, Key::LinkEmptyHint),
+                None,
+                Some(paste),
+            )
+            .into_any_element();
         }
-        body.into_any_element()
+
+        let filtered = !self.search_query(kind, cx).is_empty()
+            || (kind == PaneKind::Drive && self.owned_filter_active());
+        if filtered {
+            let clear = Button::new("clear-filters")
+                .small()
+                .label(t(lang, Key::ClearFilters))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.clear_filters(kind, window, cx);
+                }));
+            return empty_view(
+                pal,
+                large(icons::no_results()),
+                t(lang, Key::NoResults),
+                Some(t(lang, Key::NoResultsHint)),
+                Some(clear),
+            )
+            .into_any_element();
+        }
+
+        let (icon, title, hint) = if kind == PaneKind::Local || self.link_mode {
+            (icons::my_drive(), Key::EmptyFolder, None)
+        } else {
+            match self.area {
+                DriveArea::Trash => (
+                    icons::trash(),
+                    Key::EmptyTrashTitle,
+                    Some(Key::EmptyTrashHint),
+                ),
+                DriveArea::Starred => (icons::starred(), Key::EmptyStarred, None),
+                DriveArea::Storage => (icons::storage(), Key::EmptyStorage, None),
+                DriveArea::SharedWithMe if self.shared_path.is_empty() => {
+                    (icons::shared(), Key::EmptyShared, None)
+                }
+                _ => (
+                    icons::my_drive(),
+                    Key::EmptyFolder,
+                    self.drive_can_add().then_some(Key::EmptyFolderHint),
+                ),
+            }
+        };
+        empty_view(
+            pal,
+            large(icon),
+            t(lang, title),
+            hint.map(|key| t(lang, key)),
+            None,
+        )
+        .into_any_element()
+    }
+
+    /// Menu chuột phải. Được dựng sau cú nhấp nên đọc đúng vùng chọn mới nhất; mỗi lệnh phát đúng
+    /// hành động của phím tắt tương ứng (xem `app/commands.rs`).
+    fn list_menu(&self, menu: PopupMenu, kind: PaneKind, cx: &App) -> PopupMenu {
+        let lang = self.lang;
+        let mut menu = menu.action_context(self.focus_handle.clone());
+        // Đang chờ / đang mở link: chưa có gì để thao tác.
+        if kind == PaneKind::Drive && self.link_mode && self.link.is_none() {
+            return menu;
+        }
+
+        let rows = self.selected_rows(kind, cx);
+        let none = rows.is_empty();
+        let can_modify = !none && rows.iter().all(|r| r.can_modify);
+        let rename_one = can_modify && rows.len() == 1;
+        let add = |menu: PopupMenu, key: Key, icon: Icon, action: Box<dyn Action>, enabled: bool| {
+            menu.menu_with_icon_and_disabled(t(lang, key), icon, action, !enabled)
+        };
+
+        if matches!(rows.as_slice(), [row] if row.is_folder())
+            && !(kind == PaneKind::Drive && self.in_trash())
+        {
+            menu = add(menu, Key::Open, icons::open(), Box::new(keys::OpenSelected), true);
+        }
+        match kind {
+            PaneKind::Drive if self.link_mode => {
+                if !none {
+                    let action = Box::new(keys::DownloadSelected);
+                    menu = add(menu, Key::Download, icons::download(), action, true);
+                }
+            }
+            PaneKind::Drive if self.in_trash() => {
+                if !none {
+                    let restore = Box::new(keys::RestoreSelected);
+                    menu = add(menu, Key::Restore, icons::restore(), restore, true);
+                    let delete = Box::new(keys::DeleteForever);
+                    menu = add(menu, Key::DeleteForever, icons::delete_forever(), delete, true);
+                }
+                let empty = Box::new(keys::EmptyTrash);
+                let has_trash = self.data.has_trash();
+                menu = add(menu.separator(), Key::EmptyTrash, icons::trash(), empty, has_trash);
+            }
+            PaneKind::Drive if none => {
+                let can_add = self.drive_can_add();
+                let new = Box::new(keys::NewFolder);
+                menu = add(menu, Key::NewFolder, icons::new_folder(), new, can_add);
+                let files = Box::new(keys::UploadFiles);
+                menu = add(menu, Key::Upload, icons::upload(), files, can_add);
+                let folders = Box::new(keys::UploadFolders);
+                let icon = icons::upload_folder();
+                menu = add(menu, Key::UploadFolder, icon, folders, can_add);
+            }
+            PaneKind::Drive => {
+                let download = Box::new(keys::DownloadSelected);
+                menu = add(menu, Key::Download, icons::download(), download, true);
+                let share = Box::new(keys::ShareSelected);
+                menu = add(menu, Key::Share, icons::share_link(), share, can_modify);
+                let rename = Box::new(keys::RenameSelected);
+                menu = add(menu, Key::Rename, icons::rename(), rename, rename_one);
+                let trash = Box::new(keys::DeleteSelected);
+                menu = add(menu, Key::MoveToTrash, icons::trash(), trash, can_modify);
+            }
+            PaneKind::Local if none => {
+                let new = Box::new(keys::NewFolder);
+                let can_add = self.local_can_add();
+                menu = add(menu, Key::NewFolder, icons::new_folder(), new, can_add);
+            }
+            PaneKind::Local => {
+                let upload = Box::new(keys::UploadToDrive);
+                let can_add = self.drive_can_add();
+                menu = add(menu, Key::UploadToDrive, icons::upload(), upload, can_add);
+                let rename = Box::new(keys::RenameSelected);
+                menu = add(menu, Key::Rename, icons::rename(), rename, rename_one);
+            }
+        }
+
+        if !self.rows(kind, cx).is_empty() {
+            menu = menu
+                .separator()
+                .menu_with_icon(
+                    t(lang, Key::SelectAll),
+                    icons::select_all(),
+                    Box::new(keys::SelectAll),
+                )
+                .menu_with_icon(
+                    t(lang, Key::InvertSelection),
+                    icons::invert(),
+                    Box::new(keys::InvertSelection),
+                )
+                .menu_with_icon(
+                    t(lang, Key::ImportList),
+                    icons::import_list(),
+                    Box::new(keys::ImportList),
+                );
+        }
+        menu
     }
 
     fn list_row(
@@ -277,15 +476,16 @@ impl PeaDriveApp {
         pal: Palette,
         kind: PaneKind,
         row: &Row,
-        ix: usize,
         drag_ids: &Arc<[u32]>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.lang;
         let id = row.id;
+        // Khóa phần tử theo id của mục (không theo vị trí) để trạng thái không nhảy sang dòng khác.
+        let key = id as usize;
         let selected = self.pane_list(kind).selected.contains(&id);
 
-        // Ô tên: badge loại tệp + tên + (chấm cam nếu của người khác) + (mắt nếu chỉ xem).
+        // Ô tên: badge loại tệp + tên + (chấm cam nếu của người khác) + (mắt / khóa nếu chỉ xem).
         let mut name_cell = h_flex()
             .flex_1()
             .min_w_0()
@@ -303,7 +503,7 @@ impl PeaDriveApp {
             let tip = tf(lang, Key::OwnedBy, owner);
             name_cell = name_cell.child(
                 div()
-                    .id(("owner-dot", ix))
+                    .id(("owner-dot", key))
                     .size(px(8.))
                     .flex_none()
                     .rounded_full()
@@ -312,13 +512,16 @@ impl PeaDriveApp {
             );
         }
         if !row.can_modify {
-            let tip = t(lang, Key::ViewOnly);
+            let (icon, tip) = match kind {
+                PaneKind::Drive => (Icon::new(IconName::Eye), t(lang, Key::ViewOnly)),
+                PaneKind::Local => (icons::lock(), t(lang, Key::ReadOnly)),
+            };
             name_cell = name_cell.child(
                 div()
-                    .id(("view-only", ix))
+                    .id(("view-only", key))
                     .flex_none()
                     .text_color(pal.muted_fg)
-                    .child(Icon::new(IconName::Eye).xsmall())
+                    .child(icon.xsmall())
                     .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx)),
             );
         }
@@ -330,7 +533,7 @@ impl PeaDriveApp {
 
         // Bấm ô tick: thêm / bớt đúng dòng này, không lan lên xử lý chọn của cả dòng.
         let checkbox = div()
-            .id(("row-check", ix))
+            .id(("row-check", key))
             .cursor_pointer()
             .child(check_box(pal, selected.into()))
             .on_mouse_down(
@@ -342,11 +545,12 @@ impl PeaDriveApp {
             );
 
         let mut line = h_flex()
-            .id(("row", ix))
+            .id(("row", key))
             .h(px(38.))
             .w_full()
             .flex_none()
-            .px_3()
+            .pl_3()
+            .pr_4()
             .gap_3()
             .items_center()
             .cursor_pointer()
@@ -417,6 +621,12 @@ impl PeaDriveApp {
                     window,
                     cx,
                 );
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, _, cx| {
+                this.row_right_mouse_down(kind, id, cx);
             }),
         )
         .child(checkbox)

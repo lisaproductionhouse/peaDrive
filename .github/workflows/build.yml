@@ -1,33 +1,40 @@
-name: build
+name: Build Windows EXE
 
 on:
   push:
-    branches: [main]
+    branches: ["main", "master"]
+    tags: ["v*"]
   pull_request:
+    branches: ["main", "master"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build-gpui:
-    name: Build GPUI UI (Windows)
+  build-windows:
     runs-on: windows-latest
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain (1.94)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release --workspace
 
-      - name: Upload Windows EXE
+      - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: peadrive-gpui-windows
+          name: peabattery-windows-exe
           path: target/release/*.exe
+          if-no-files-found: error

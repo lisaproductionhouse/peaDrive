@@ -1,10 +1,10 @@
 //! Dữ liệu giả lập. Toàn bộ UI chỉ đọc / ghi qua `MockData`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::models::{
-    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume, Owner,
-    QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
+    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume,
+    NetError, Owner, QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
 };
 use crate::state::DriveArea;
 
@@ -15,6 +15,10 @@ pub const START_LOCAL_PATH: [u32; 2] = [2001, 2002];
 
 /// "Bây giờ" của dữ liệu giả lập, dùng cho mục vừa tạo / vừa sửa.
 const MOCK_NOW: &str = "2026-12-10 09:41";
+
+/// Thư mục "Drone Library" được chèn thêm chừng này tệp để thử danh sách ảo với thư mục rất lớn.
+const DRONE_LIBRARY: u32 = 112;
+const DRONE_LIBRARY_FILES: u32 = 5_000;
 
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
@@ -57,6 +61,9 @@ pub struct MockData {
     pub tasks: Vec<TransferTask>,
     pub watches: Vec<SmartWatch>,
     next_id: u32,
+    next_task_id: u32,
+    /// Tăng mỗi khi cây Drive / máy tính đổi; giao diện dùng để biết lúc nào phải dựng lại danh sách.
+    revision: u64,
 }
 
 // ── Hàm dựng nhanh ────────────────────────────────────────────────────────
@@ -384,11 +391,15 @@ impl MockData {
             task(3, "DSC04512.ARW", Direction::Upload, "pea.studio@gmail.com", mib(48.3), 0, 0, TaskStatus::Queued),
             task(4, "Project_backup.zip", Direction::Download, "pea.studio@gmail.com", gib(1.9), gib(1.0), 0, TaskStatus::Paused),
             task(5, "Budget 2026.xlsx", Direction::Upload, "pea.studio@gmail.com", mib(1.1), mib(1.1), 0, TaskStatus::Done),
-            task(6, "Voiceover_take3.wav", Direction::Upload, "archive.vn@gmail.com", mib(118.0), mib(42.0), 0, TaskStatus::Failed("Network timeout".to_string())),
+            task(6, "Voiceover_take3.wav", Direction::Upload, "archive.vn@gmail.com", mib(118.0), mib(42.0), 0, TaskStatus::Failed(NetError::Timeout)),
         ];
 
         // Bắt đầu chưa theo dõi thư mục nào; người dùng thêm bằng modal Smart Upload.
         let watches: Vec<SmartWatch> = Vec::new();
+
+        let mut drive_items = drive_items;
+        drive_items.extend(drone_library());
+        let next_task_id = tasks.iter().map(|t| t.id).max().unwrap_or(0) + 1;
 
         Self {
             accounts,
@@ -402,6 +413,8 @@ impl MockData {
             tasks,
             watches,
             next_id: 10_000,
+            next_task_id,
+            revision: 0,
         }
     }
 
@@ -420,6 +433,7 @@ impl MockData {
         self.stash[self.active] = current;
         self.drive_items = std::mem::take(&mut self.stash[to]);
         self.active = to;
+        self.touch();
     }
 
     /// Thêm tài khoản mới (dữ liệu khởi đầu nhỏ). Trả về chỉ số của tài khoản vừa thêm.
@@ -442,7 +456,7 @@ impl MockData {
             .any(|a| a.email.eq_ignore_ascii_case(email))
     }
 
-    /// Gỡ một tài khoản (luôn giữ lại ít nhất một) cùng các tác vụ hàng đợi của nó.
+    /// Gỡ một tài khoản (luôn giữ lại ít nhất một) cùng các tác vụ hàng đợi và thư mục theo dõi của nó.
     /// Gỡ đúng tài khoản đang dùng thì tự chuyển sang tài khoản kề. Trả về `false` nếu không gỡ được.
     pub fn remove_account(&mut self, index: usize) -> bool {
         if self.accounts.len() <= 1 || index >= self.accounts.len() {
@@ -450,6 +464,7 @@ impl MockData {
         }
         let email = self.accounts[index].email.clone();
         self.tasks.retain(|t| t.account != email);
+        self.watches.retain(|w| w.account != email);
 
         if index == self.active {
             let next = if index == 0 { 1 } else { index - 1 };
@@ -460,6 +475,7 @@ impl MockData {
         if self.active > index {
             self.active -= 1;
         }
+        self.touch();
         true
     }
 
@@ -468,10 +484,47 @@ impl MockData {
     /// Mở một link chia sẻ Drive (giả lập). `None` nếu không phải link Drive hợp lệ.
     pub fn open_link(url: &str) -> Option<LinkSession> {
         let (is_folder, token) = parse_drive_link(url)?;
-        Some(mock_link_content(url.trim(), is_folder, &token))
+        Some(mock_link_content(is_folder, &token))
     }
 
     // ── Truy vấn ──────────────────────────────────────────────────────────
+
+    /// Số phiên bản dữ liệu (đổi sau mỗi lần cây Drive / máy tính thay đổi).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn has_trash(&self) -> bool {
+        self.drive_items.iter().any(|i| i.trashed)
+    }
+
+    /// Id của mọi mục nằm trong một thư mục đã vào thùng rác (ở bất kỳ cấp nào).
+    /// Không tính chính mục được đánh dấu `trashed`, trừ khi cha của nó cũng đã vào thùng rác.
+    pub fn buried_ids(&self) -> HashSet<u32> {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for item in &self.drive_items {
+            if let Some(parent) = item.parent {
+                children.entry(parent).or_default().push(item.id);
+            }
+        }
+        let mut buried = HashSet::new();
+        let mut stack = self.trashed_ids();
+        while let Some(id) = stack.pop() {
+            for child in children.get(&id).into_iter().flatten() {
+                if buried.insert(*child) {
+                    stack.push(*child);
+                }
+            }
+        }
+        buried
+    }
+
+    /// Số thư mục đầu của `path` còn mở được (chưa bị xóa, chưa vào thùng rác).
+    pub fn live_path_len(&self, path: &[u32]) -> usize {
+        path.iter()
+            .take_while(|id| self.drive_item(**id).is_some_and(|item| !item.trashed))
+            .count()
+    }
 
     pub fn trashed_ids(&self) -> Vec<u32> {
         self.drive_items
@@ -530,17 +583,27 @@ impl MockData {
                         }
                 })
                 .collect(),
-            DriveArea::Starred => self
-                .drive_items
-                .iter()
-                .filter(|i| i.starred && !i.trashed)
-                .collect(),
+            // Danh sách phẳng: bỏ cả những mục nằm trong một thư mục đã vào thùng rác.
+            DriveArea::Starred => {
+                let buried = self.buried_ids();
+                self.drive_items
+                    .iter()
+                    .filter(|i| i.starred && !i.trashed && !buried.contains(&i.id))
+                    .collect()
+            }
             DriveArea::Trash => self.drive_items.iter().filter(|i| i.trashed).collect(),
-            DriveArea::Storage => self
-                .drive_items
-                .iter()
-                .filter(|i| i.owner.is_me() && !i.trashed && !i.kind.is_folder())
-                .collect(),
+            DriveArea::Storage => {
+                let buried = self.buried_ids();
+                self.drive_items
+                    .iter()
+                    .filter(|i| {
+                        i.owner.is_me()
+                            && !i.trashed
+                            && !i.kind.is_folder()
+                            && !buried.contains(&i.id)
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -609,8 +672,24 @@ impl MockData {
         id
     }
 
-    pub fn next_task_id(&self) -> u32 {
-        self.tasks.iter().map(|t| t.id).max().unwrap_or(0) + 1
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Thêm một tác vụ mới vào cuối hàng đợi (trạng thái chờ).
+    pub fn enqueue(&mut self, name: String, direction: Direction, account: String, total: u64) {
+        let id = self.next_task_id;
+        self.next_task_id += 1;
+        self.tasks.push(TransferTask {
+            id,
+            name,
+            direction,
+            account,
+            total,
+            done: 0,
+            speed: 0,
+            status: TaskStatus::Queued,
+        });
     }
 
     pub fn create_drive_folder(&mut self, parent: Option<u32>, name: String) -> u32 {
@@ -628,6 +707,7 @@ impl MockData {
             starred: false,
             trashed: false,
         });
+        self.touch();
         id
     }
 
@@ -640,12 +720,54 @@ impl MockData {
             item.name = name;
             item.modified = MOCK_NOW.to_string();
         }
+        self.touch();
     }
 
-    pub fn set_trashed(&mut self, ids: &[u32], trashed: bool) {
+    /// Chuyển các mục vào thùng rác.
+    pub fn trash_drive_items(&mut self, ids: &[u32]) {
+        let ids: HashSet<u32> = ids.iter().copied().collect();
         for item in self.drive_items.iter_mut().filter(|i| ids.contains(&i.id)) {
-            item.trashed = trashed;
+            item.trashed = true;
         }
+        self.touch();
+    }
+
+    /// Khôi phục khỏi thùng rác. Mục mà thư mục chứa (ở cấp nào đó) vẫn còn trong thùng rác được đưa về
+    /// gốc, nếu không nó "khôi phục" xong lại chẳng thấy ở đâu. Trả về số mục phải đưa về gốc.
+    pub fn restore_drive_items(&mut self, ids: &[u32]) -> usize {
+        let restoring: HashSet<u32> = ids.iter().copied().collect();
+        for item in self.drive_items.iter_mut().filter(|i| restoring.contains(&i.id)) {
+            item.trashed = false;
+        }
+
+        let tree: HashMap<u32, (Option<u32>, bool)> = self
+            .drive_items
+            .iter()
+            .map(|i| (i.id, (i.parent, i.trashed)))
+            .collect();
+        // Đi ngược lên: gặp một mục cùng được khôi phục trước thì để nguyên (mục đó tự lo vị trí,
+        // nhờ vậy thư mục và nội dung không bị tách rời); gặp mục còn trong thùng rác thì phải dời.
+        let stranded = |id: u32| {
+            let mut parent = tree.get(&id).and_then(|node| node.0);
+            for _ in 0..tree.len() {
+                let Some(current) = parent else { break };
+                if restoring.contains(&current) {
+                    break;
+                }
+                match tree.get(&current) {
+                    Some((_, true)) => return true,
+                    Some((next, false)) => parent = *next,
+                    None => break,
+                }
+            }
+            false
+        };
+        let moving: HashSet<u32> = restoring.iter().copied().filter(|id| stranded(*id)).collect();
+        for item in self.drive_items.iter_mut().filter(|i| moving.contains(&i.id)) {
+            item.parent = None;
+        }
+        self.touch();
+        moving.len()
     }
 
     /// Xóa vĩnh viễn các mục và toàn bộ mục con của chúng.
@@ -654,10 +776,10 @@ impl MockData {
         loop {
             let before = doomed.len();
             for item in &self.drive_items {
-                if let Some(parent) = item.parent {
-                    if doomed.contains(&parent) {
-                        doomed.insert(item.id);
-                    }
+                if let Some(parent) = item.parent
+                    && doomed.contains(&parent)
+                {
+                    doomed.insert(item.id);
                 }
             }
             if doomed.len() == before {
@@ -665,6 +787,7 @@ impl MockData {
             }
         }
         self.drive_items.retain(|i| !doomed.contains(&i.id));
+        self.touch();
     }
 
     pub fn create_local_folder(&mut self, volume: usize, parent: Option<u32>, name: String) -> u32 {
@@ -680,6 +803,7 @@ impl MockData {
             modified: MOCK_NOW.to_string(),
             writable: true,
         });
+        self.touch();
         id
     }
 
@@ -692,6 +816,7 @@ impl MockData {
             entry.name = name;
             entry.modified = MOCK_NOW.to_string();
         }
+        self.touch();
     }
 
     // ── Smart Upload ──────────────────────────────────────────────────────
@@ -739,9 +864,7 @@ impl MockData {
     /// dưới dạng tác vụ tải lên. Bản thật: theo dõi hệ thống tệp (hoặc quét định kỳ), chỉ lấy tệp xuất
     /// hiện sau khi bắt đầu theo dõi và đã ghi xong. Trả về `true` nếu có thay đổi.
     pub fn tick_smart_upload(&mut self, dt: f32, rng: &mut SimRng) -> bool {
-        let mut changed = false;
-        let mut new_tasks: Vec<TransferTask> = Vec::new();
-        let mut next_id = self.next_task_id();
+        let mut found: Vec<(String, String, u64)> = Vec::new();
 
         for w in self.watches.iter_mut().filter(|w| w.running) {
             w.since_last += dt;
@@ -764,21 +887,12 @@ impl MockData {
             let name = format!("{prefix}{:04}.{ext}", w.detected);
             w.last_file = Some(name.clone());
             w.since_last = 0.0;
-
-            new_tasks.push(TransferTask {
-                id: next_id,
-                name,
-                direction: Direction::Upload,
-                account: w.account.clone(),
-                total: size,
-                done: 0,
-                speed: 0,
-                status: TaskStatus::Queued,
-            });
-            next_id += 1;
-            changed = true;
+            found.push((name, w.account.clone(), size));
         }
-        self.tasks.extend(new_tasks);
+        let changed = !found.is_empty();
+        for (name, account, size) in found {
+            self.enqueue(name, Direction::Upload, account, size);
+        }
         changed
     }
 
@@ -835,20 +949,20 @@ impl MockData {
 
     /// Tạm dừng một tác vụ đang chạy / đang chờ.
     pub fn pause_task(&mut self, id: u32) {
-        if let Some(t) = self.task_mut(id) {
-            if matches!(t.status, TaskStatus::Running | TaskStatus::Queued) {
-                t.status = TaskStatus::Paused;
-                t.speed = 0;
-            }
+        if let Some(t) = self.task_mut(id)
+            && matches!(t.status, TaskStatus::Running | TaskStatus::Queued)
+        {
+            t.status = TaskStatus::Paused;
+            t.speed = 0;
         }
     }
 
     /// Tiếp tục: quay lại hàng chờ (bộ xếp lịch sẽ cho chạy khi còn chỗ).
     pub fn resume_task(&mut self, id: u32) {
-        if let Some(t) = self.task_mut(id) {
-            if t.status == TaskStatus::Paused {
-                t.status = TaskStatus::Queued;
-            }
+        if let Some(t) = self.task_mut(id)
+            && t.status == TaskStatus::Paused
+        {
+            t.status = TaskStatus::Queued;
         }
     }
 
@@ -867,11 +981,11 @@ impl MockData {
     }
 
     pub fn cancel_task(&mut self, id: u32) {
-        if let Some(t) = self.task_mut(id) {
-            if !matches!(t.status, TaskStatus::Done | TaskStatus::Canceled) {
-                t.status = TaskStatus::Canceled;
-                t.speed = 0;
-            }
+        if let Some(t) = self.task_mut(id)
+            && !matches!(t.status, TaskStatus::Done | TaskStatus::Canceled)
+        {
+            t.status = TaskStatus::Canceled;
+            t.speed = 0;
         }
     }
 
@@ -902,9 +1016,39 @@ impl MockData {
 
     /// Bước mô phỏng tiến trình (MOCK - bản thật nhận tiến độ từ bộ truyền tải):
     /// tăng `done` của các tác vụ đang chạy theo tốc độ dao động, đánh dấu hoàn tất, rồi cho các tác vụ
-    /// đang chờ chạy nếu còn chỗ (tối đa `max_parallel`). Trả về `true` nếu có gì thay đổi.
-    pub fn tick_transfers(&mut self, dt: f32, max_parallel: usize, rng: &mut SimRng) -> bool {
+    /// đang chờ chạy nếu còn chỗ (tối đa `max_parallel`). Mất kết nối (`online == false`) thì mọi thứ đứng
+    /// yên. Trả về `true` nếu có gì thay đổi.
+    pub fn tick_transfers(
+        &mut self,
+        dt: f32,
+        max_parallel: usize,
+        online: bool,
+        rng: &mut SimRng,
+    ) -> bool {
         let mut changed = false;
+        if !online {
+            for t in self
+                .tasks
+                .iter_mut()
+                .filter(|t| t.status == TaskStatus::Running && t.speed > 0)
+            {
+                t.speed = 0;
+                changed = true;
+            }
+            return changed;
+        }
+
+        // Vừa giảm "số tệp song song" trong Cài đặt: trả phần dư về hàng chờ, giữ nguyên tiến độ.
+        for t in self
+            .tasks
+            .iter_mut()
+            .filter(|t| t.status == TaskStatus::Running)
+            .skip(max_parallel)
+        {
+            t.status = TaskStatus::Queued;
+            t.speed = 0;
+            changed = true;
+        }
 
         for t in self
             .tasks
@@ -951,13 +1095,38 @@ impl MockData {
     }
 }
 
+// ── Thư mục rất lớn ───────────────────────────────────────────────────────
+
+/// Đoạn phim / ảnh drone sinh tự động cho "Drone Library" (cố định giữa các lần chạy).
+fn drone_library() -> Vec<DriveItem> {
+    let mut rng = SimRng::new(0x5EA_D20E);
+    (0..DRONE_LIBRARY_FILES)
+        .map(|n| {
+            let (ext, size) = match n % 5 {
+                0 | 1 => ("MP4", mib(6.0 + rng.next_f32() as f64 * 24.0)),
+                2 | 3 => ("JPG", mib(4.0 + rng.next_f32() as f64 * 5.0)),
+                _ => ("DNG", mib(22.0 + rng.next_f32() as f64 * 4.0)),
+            };
+            let modified = format!(
+                "2026-{:02}-{:02} {:02}:{:02}",
+                1 + n * 10 / DRONE_LIBRARY_FILES,
+                1 + n % 28,
+                6 + n % 12,
+                (n * 7) % 60,
+            );
+            let name = format!("DJI_{:04}.{ext}", 1_000 + n);
+            dfile(100_001 + n, Some(DRONE_LIBRARY), &name, size, &modified)
+        })
+        .collect()
+}
+
 // ── Dữ liệu của các tài khoản khác ────────────────────────────────────────
 
 /// "pea.studio@gmail.com" -> "Pea Studio".
 fn name_from_email(email: &str) -> String {
     let local = email.split('@').next().unwrap_or(email);
     local
-        .split(|c: char| c == '.' || c == '_' || c == '-')
+        .split(['.', '_', '-'])
         .filter(|w| !w.is_empty())
         .map(|w| {
             let mut chars = w.chars();
@@ -1037,10 +1206,9 @@ fn parse_drive_link(url: &str) -> Option<(bool, String)> {
         (true, &url[pos + "/folders/".len()..])
     } else if let Some(pos) = url.find("/d/") {
         (false, &url[pos + "/d/".len()..])
-    } else if let Some(pos) = url.find("id=") {
-        (false, &url[pos + "id=".len()..])
     } else {
-        return None;
+        let pos = url.find("id=")?;
+        (false, &url[pos + "id=".len()..])
     };
     let token: String = rest
         .chars()
@@ -1054,7 +1222,7 @@ fn parse_drive_link(url: &str) -> Option<(bool, String)> {
 }
 
 /// Nội dung giả lập của một link: thư mục có vài thư mục con + tệp, hoặc một tệp đơn.
-fn mock_link_content(url: &str, is_folder: bool, token: &str) -> LinkSession {
+fn mock_link_content(is_folder: bool, token: &str) -> LinkSession {
     let short: String = token.chars().take(6).collect();
     let by = |item: DriveItem| item.by(("Link owner", "owner@example.com"), Access::ViewOnly);
 
@@ -1072,7 +1240,6 @@ fn mock_link_content(url: &str, is_folder: bool, token: &str) -> LinkSession {
             by(dfile(50_022, Some(50_002), "select_02.MOV", gib(0.9), "2026-12-01 09:30")),
         ];
         LinkSession {
-            url: url.to_string(),
             title: format!("Shared folder · {short}"),
             items,
             path: Vec::new(),
@@ -1080,7 +1247,6 @@ fn mock_link_content(url: &str, is_folder: bool, token: &str) -> LinkSession {
     } else {
         let name = "Interview_Final_v3.mp4";
         LinkSession {
-            url: url.to_string(),
             title: format!("{name} · {short}"),
             items: vec![by(dfile(50_001, None, name, gib(2.4), "2026-12-04 18:20"))],
             path: Vec::new(),
@@ -1104,5 +1270,83 @@ impl SimRng {
         x ^= x << 17;
         self.0 = x;
         ((x >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(items: Vec<&DriveItem>) -> Vec<u32> {
+        items.iter().map(|i| i.id).collect()
+    }
+
+    #[test]
+    fn flat_views_hide_what_sits_in_a_trashed_folder() {
+        let mut data = MockData::new();
+        assert!(ids(data.items_for_area(DriveArea::Starred, None)).contains(&6));
+        let before = data.revision();
+        data.trash_drive_items(&[100]);
+        assert_ne!(data.revision(), before);
+        // Mục 6 (gắn sao) nằm sâu trong thư mục 100 vừa bỏ vào thùng rác.
+        assert!(!ids(data.items_for_area(DriveArea::Starred, None)).contains(&6));
+        assert!(!ids(data.items_for_area(DriveArea::Storage, None)).contains(&6));
+        assert_eq!(data.live_path_len(&START_DRIVE_PATH), 0);
+    }
+
+    #[test]
+    fn restoring_out_of_a_trashed_folder_moves_the_item_to_the_top() {
+        let mut data = MockData::new();
+        data.trash_drive_items(&[110, 5]);
+        assert_eq!(data.restore_drive_items(&[5]), 1);
+        assert_eq!(data.drive_item(5).unwrap().parent, None);
+
+        // Khôi phục cùng lúc cả thư mục lẫn mục bên trong thì giữ nguyên cấu trúc.
+        let mut data = MockData::new();
+        data.trash_drive_items(&[110, 5]);
+        assert_eq!(data.restore_drive_items(&[5, 110]), 0);
+        assert_eq!(data.drive_item(5).unwrap().parent, Some(110));
+    }
+
+    #[test]
+    fn removing_an_account_drops_its_watches_and_tasks() {
+        let mut data = MockData::new();
+        let email = data.active_account().email.clone();
+        assert!(data.add_watch("D:/Cam".into(), vec!["MP4".into()], "Drive".into()));
+        assert!(data.remove_account(0));
+        assert_eq!(data.watch_count(), 0);
+        assert!(data.tasks.iter().all(|t| t.account != email));
+    }
+
+    #[test]
+    fn transfers_respect_the_limit_and_stand_still_offline() {
+        let mut data = MockData::new();
+        let mut rng = SimRng::new(7);
+        data.tick_transfers(0.25, 1, true, &mut rng);
+        let running = |data: &MockData| {
+            data.tasks
+                .iter()
+                .filter(|t| t.status == TaskStatus::Running)
+                .count()
+        };
+        assert_eq!(running(&data), 1);
+
+        let done: Vec<u64> = data.tasks.iter().map(|t| t.done).collect();
+        assert!(data.tick_transfers(0.25, 1, false, &mut rng));
+        assert_eq!(data.tasks.iter().map(|t| t.done).collect::<Vec<_>>(), done);
+        assert!(data.tasks.iter().all(|t| t.speed == 0));
+        // Không còn gì thay đổi thì không yêu cầu vẽ lại.
+        assert!(!data.tick_transfers(0.25, 1, false, &mut rng));
+    }
+
+    #[test]
+    fn task_ids_are_never_reused() {
+        let mut data = MockData::new();
+        data.enqueue("a".into(), Direction::Upload, "x@y.z".into(), 1);
+        let first = data.tasks.last().unwrap().id;
+        data.cancel_task(first);
+        data.clear_finished();
+        data.enqueue("b".into(), Direction::Upload, "x@y.z".into(), 1);
+        assert!(data.tasks.last().unwrap().id > first);
     }
 }

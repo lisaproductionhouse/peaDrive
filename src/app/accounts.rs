@@ -66,6 +66,7 @@ impl PeaDriveApp {
             t(lang, Key::SignIn),
             t(lang, Key::Cancel),
             String::new(),
+            0,
             submit,
         );
     }

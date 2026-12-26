@@ -2,6 +2,7 @@
 //! cùng logic sắp xếp theo tên "tự nhiên" và khớp tên khi nhập danh sách.
 
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::iter::Peekable;
 use std::str::Chars;
 
@@ -49,7 +50,8 @@ impl Row {
         }
     }
 
-    pub fn from_local(entry: &LocalEntry) -> Self {
+    /// `parent_writable`: thư mục chứa mục này có ghi được không (đổi tên cần quyền ghi ở đó).
+    pub fn from_local(entry: &LocalEntry, parent_writable: bool) -> Self {
         Self {
             id: entry.id,
             name: entry.name.clone(),
@@ -58,7 +60,7 @@ impl Row {
             size: entry.size,
             modified: entry.modified.clone(),
             other_owner: None,
-            can_modify: true,
+            can_modify: parent_writable && entry.writable,
         }
     }
 
@@ -151,16 +153,94 @@ fn stem(name: &str) -> &str {
     }
 }
 
-/// `wanted` khớp `name` nếu trùng tên (không phân biệt hoa thường); nếu danh sách
-/// không ghi đuôi tệp thì so với tên đã bỏ đuôi.
-pub fn name_matches(name: &str, wanted: &str) -> bool {
-    let name = name.to_lowercase();
-    let wanted = wanted.trim().to_lowercase();
-    if wanted.is_empty() {
-        return false;
+/// Tách danh sách tên trong ô nhập / tệp `.txt`: chỉ ngăn cách bằng dấu phẩy, chấm phẩy hoặc xuống dòng
+/// (KHÔNG tách theo dấu cách vì tên tệp thường có dấu cách). Bỏ BOM, khoảng trắng thừa và tên trùng.
+pub fn split_name_list(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    text.trim_start_matches('\u{feff}')
+        .split([',', ';', '\n', '\r'])
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && seen.insert(name.to_lowercase()))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Chỉ mục tên của một danh sách dòng để khớp nhanh cả khi thư mục và danh sách đều lớn.
+pub struct NameIndex {
+    full: HashMap<String, Vec<u32>>,
+    stem: HashMap<String, Vec<u32>>,
+}
+
+impl NameIndex {
+    pub fn new(rows: &[Row]) -> Self {
+        let mut full: HashMap<String, Vec<u32>> = HashMap::new();
+        let mut stems: HashMap<String, Vec<u32>> = HashMap::new();
+        for row in rows {
+            let name = row.name.to_lowercase();
+            let short = stem(&name);
+            if short != name {
+                stems.entry(short.to_string()).or_default().push(row.id);
+            }
+            full.entry(name).or_default().push(row.id);
+        }
+        Self { full, stem: stems }
     }
-    if name == wanted {
-        return true;
+
+    /// Id các dòng khớp `wanted`: trùng tên (không phân biệt hoa thường); tên trong danh sách không có
+    /// đuôi thì khớp thêm các tệp trùng phần tên (bỏ đuôi).
+    pub fn find(&self, wanted: &str) -> Vec<u32> {
+        let wanted = wanted.trim().to_lowercase();
+        let mut ids = self.full.get(&wanted).cloned().unwrap_or_default();
+        if !wanted.contains('.')
+            && let Some(more) = self.stem.get(&wanted)
+        {
+            ids.extend_from_slice(more);
+        }
+        ids
     }
-    !wanted.contains('.') && stem(&name) == wanted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::ItemKind;
+
+    fn row(id: u32, name: &str) -> Row {
+        Row {
+            id,
+            name: name.to_string(),
+            kind: ItemKind::Other,
+            ext: String::new(),
+            size: None,
+            modified: String::new(),
+            other_owner: None,
+            can_modify: true,
+        }
+    }
+
+    #[test]
+    fn numbers_in_names_sort_by_value() {
+        assert_eq!(natural_cmp("Day 2", "Day 10"), Ordering::Less);
+        assert_eq!(natural_cmp("a001.mov", "A001.MOV"), Ordering::Equal);
+    }
+
+    #[test]
+    fn name_list_splits_on_commas_semicolons_and_lines_but_not_spaces() {
+        let text = "\u{feff}Shot list.docx, DJI_0193.MOV;notes.txt\r\n\n  dji_0193.mov ";
+        assert_eq!(
+            split_name_list(text),
+            ["Shot list.docx", "DJI_0193.MOV", "notes.txt"]
+        );
+    }
+
+    #[test]
+    fn names_match_with_or_without_extension() {
+        let rows = [row(1, "Cover.PNG"), row(2, "cover.jpg"), row(3, "Cover")];
+        let index = NameIndex::new(&rows);
+        assert_eq!(index.find("cover.png"), [1]);
+        let mut all = index.find("COVER");
+        all.sort_unstable();
+        assert_eq!(all, [1, 2, 3]);
+        assert!(index.find("cover.gif").is_empty());
+    }
 }

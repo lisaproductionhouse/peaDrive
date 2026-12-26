@@ -23,13 +23,18 @@ impl PeaDriveApp {
         let lang = self.lang;
         let kind = PaneKind::Local;
 
+        let active = self.active_pane == kind;
         let mut pane = v_flex()
             .id("local-pane")
             .flex_1()
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .child(pane_title(pal, t(lang, Key::PaneComputer), pal.green));
+            // Phím tắt tác động lên khung vừa được bấm.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.set_active_pane(PaneKind::Local, cx);
+            }))
+            .child(pane_title(pal, t(lang, Key::PaneComputer), pal.green, active));
 
         if self.local_show_drives {
             pane = pane
@@ -37,8 +42,11 @@ impl PeaDriveApp {
                 .child(self.local_drives_view(pal, cx));
         } else {
             let rows = self.rows(kind, cx);
+            pane = pane.child(self.local_path_bar(pal, &rows, cx));
+            if !self.local_can_add() {
+                pane = pane.child(self.read_only_notice(pal));
+            }
             pane = pane
-                .child(self.local_path_bar(pal, &rows, cx))
                 .child(self.local_action_bar(pal, &rows, cx))
                 .child(self.list_tools_bar(pal, kind, !rows.is_empty(), cx))
                 .child(self.render_list(pal, kind, &rows, cx));
@@ -57,13 +65,12 @@ impl PeaDriveApp {
         let lang = self.lang;
 
         let mut crumbs: Vec<Crumb> = Vec::new();
-        let status_text;
-        if self.local_show_drives {
+        let status_text = if self.local_show_drives {
             crumbs.push(Crumb {
                 label: t(lang, Key::Drives).to_string(),
                 on_click: None,
             });
-            status_text = items(lang, self.data.local_volumes.len());
+            items(lang, self.data.local_volumes.len())
         } else {
             let volume_label = self
                 .data
@@ -97,12 +104,12 @@ impl PeaDriveApp {
             }
             let list = self.pane_list(PaneKind::Local);
             let selected = rows.iter().filter(|r| list.selected.contains(&r.id)).count();
-            status_text = if selected > 0 {
+            if selected > 0 {
                 tf(lang, Key::SelectedCount, &selected.to_string())
             } else {
                 items(lang, rows.len())
-            };
-        }
+            }
+        };
 
         h_flex()
             .h(px(42.))
@@ -148,13 +155,39 @@ impl PeaDriveApp {
             .into_any_element()
     }
 
+    /// Dải báo thư mục đang mở không ghi được (tải về đây sẽ hỏi chuyển sang thư mục của app).
+    fn read_only_notice(&self, pal: Palette) -> Div {
+        h_flex()
+            .w_full()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .gap_2()
+            .items_center()
+            .overflow_hidden()
+            .border_b_1()
+            .border_color(pal.border)
+            .bg(pal.warning.opacity(0.12))
+            .text_xs()
+            .text_color(pal.warning)
+            .child(icons::lock().xsmall())
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(t(self.lang, Key::ReadOnlyNotice)),
+            )
+    }
+
     /// Dòng 2: thao tác. Khung này chỉ tồn tại ở chế độ 2 cột nên luôn dùng nút gọn (icon + tooltip).
     fn local_action_bar(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let list = self.pane_list(PaneKind::Local);
-        let selected = rows.iter().filter(|r| list.selected.contains(&r.id)).count();
+        let selected: Vec<&Row> = rows.iter().filter(|r| list.selected.contains(&r.id)).collect();
+        let can_add = self.local_can_add();
+        let can_rename = selected.len() == 1 && selected[0].can_modify;
         // Tải lên cần có thư mục Drive đích đang mở và cho phép ghi.
-        let can_upload = selected > 0 && self.drive_area_is_editable();
+        let can_upload = !selected.is_empty() && self.drive_can_add();
 
         h_flex()
             .h(px(38.))
@@ -172,7 +205,7 @@ impl PeaDriveApp {
                     icons::new_folder(),
                     t(lang, Key::NewFolder),
                     true,
-                    false,
+                    !can_add,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action_new_folder(PaneKind::Local, window, cx);
@@ -184,7 +217,7 @@ impl PeaDriveApp {
                     icons::rename(),
                     t(lang, Key::Rename),
                     true,
-                    selected != 1,
+                    !can_rename,
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action_rename(PaneKind::Local, window, cx);

@@ -21,7 +21,8 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::i18n::{Key, t};
+use crate::i18n::{Key, and_more, t};
+use crate::keys;
 use crate::state::PaneKind;
 use crate::ui::icons;
 
@@ -33,6 +34,9 @@ pub(crate) type NameSubmit =
 pub(crate) type ConfirmFn = Rc<dyn Fn(&mut PeaDriveApp, &mut Window, &mut Context<PeaDriveApp>)>;
 
 type CommitFn = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
+
+/// Số link hiện trong hộp thoại chia sẻ (nút sao chép vẫn lấy đủ tất cả).
+const SHARE_PREVIEW: usize = 50;
 
 /// Chân hộp thoại: các nút canh phải.
 pub(crate) fn dialog_footer(buttons: Vec<Button>) -> Div {
@@ -52,6 +56,8 @@ impl PeaDriveApp {
         ok_text: &'static str,
         cancel_text: &'static str,
         initial: String,
+        // Số byte đầu của `initial` được bôi đen sẵn, để gõ là thay luôn.
+        select_to: usize,
         submit: NameSubmit,
     ) {
         let view = cx.entity();
@@ -62,6 +68,7 @@ impl PeaDriveApp {
             // Đưa con trỏ vào ô nhập đúng một lần (hàm dựng có thể chạy lại).
             if first_open.replace(false) {
                 input.focus_handle(cx).focus(window, cx);
+                input.update(cx, |state, cx| state.set_selected_range(0..select_to, cx));
             }
             let muted = cx.theme().muted_foreground;
 
@@ -169,9 +176,10 @@ impl PeaDriveApp {
                 .gap_3()
                 .max_h(px(240.))
                 .overflow_y_scroll();
-            for (name, link) in &links {
+            for (name, link) in links.iter().take(SHARE_PREVIEW) {
                 list = list.child(
                     v_flex()
+                        .flex_none()
                         .gap_0p5()
                         .child(
                             div()
@@ -180,6 +188,15 @@ impl PeaDriveApp {
                                 .child(name.clone()),
                         )
                         .child(div().text_xs().text_color(muted).child(link.clone())),
+                );
+            }
+            if let Some(rest) = links.len().checked_sub(SHARE_PREVIEW).filter(|rest| *rest > 0) {
+                list = list.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(and_more(lang, rest)),
                 );
             }
 
@@ -211,11 +228,59 @@ impl PeaDriveApp {
         });
     }
 
+    /// Bảng phím tắt (F1).
+    pub(crate) fn action_open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lang = self.lang;
+        let title = t(lang, Key::ShortcutsTitle);
+        let close_text = t(lang, Key::Close);
+        self.account_menu_open = false;
+        self.smart_menu_open = false;
+        cx.notify();
+
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let muted = cx.theme().muted_foreground;
+            let chip = cx.theme().muted;
+            // Không tự đặt chiều cao: thân hộp thoại đã tự cuộn (có thanh cuộn) khi cửa sổ thấp.
+            let mut list = v_flex().gap_1();
+            for (label, combo) in keys::shortcut_rows(lang) {
+                list = list.child(
+                    h_flex()
+                        .w_full()
+                        .flex_none()
+                        .gap_3()
+                        .justify_between()
+                        .text_sm()
+                        .child(div().min_w_0().child(t(lang, label)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .px_2()
+                                .rounded(px(4.))
+                                .bg(chip)
+                                .text_xs()
+                                .text_color(muted)
+                                .child(combo),
+                        ),
+                );
+            }
+            dialog
+                .title(title)
+                .w(px(580.))
+                .child(list)
+                .footer(dialog_footer(vec![
+                    Button::new("shortcuts-close")
+                        .label(close_text)
+                        .on_click(|_, window, cx| {
+                            window.close_dialog(cx);
+                        }),
+                ]))
+        });
+    }
+
     /// Hộp thoại "Chọn theo danh sách tên": ô nhiều dòng + nút chọn tệp .txt + Áp dụng.
     pub(crate) fn open_import_dialog(
         &mut self,
         kind: PaneKind,
-        initial: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -231,7 +296,6 @@ impl PeaDriveApp {
             TextareaState::new(window, cx)
                 .rows(8)
                 .placeholder(t(lang, Key::ImportPlaceholder))
-                .default_value(initial)
         });
 
         window.open_dialog(cx, move |dialog, _, cx| {
@@ -246,6 +310,7 @@ impl PeaDriveApp {
                 })
             };
             let pick_view = view.clone();
+            let pick_state = state.clone();
 
             dialog
                 .title(title)
@@ -260,10 +325,9 @@ impl PeaDriveApp {
                     Button::new("import-pick")
                         .label(pick_text)
                         .on_click(move |_, window, cx| {
-                            // Đóng hộp thoại hiện tại rồi mở lại với nội dung "tệp .txt" đã chọn.
-                            window.close_dialog(cx);
+                            // Nội dung tệp được đổ vào ô nhập, hộp thoại vẫn mở để xem lại.
                             pick_view.update(cx, |this, cx| {
-                                this.action_import_pick(kind, window, cx)
+                                this.action_import_pick(pick_state.clone(), window, cx)
                             });
                         }),
                     Button::new("import-cancel")

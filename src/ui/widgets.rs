@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::{
     Disableable as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
-    h_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::*;
 
@@ -90,8 +90,31 @@ pub fn empty_state(pal: Palette, text: &'static str) -> Div {
         .child(text)
 }
 
+/// Màn hình rỗng của danh sách tệp: biểu tượng, tiêu đề, gợi ý và (nếu có) một nút hành động.
+pub fn empty_view(
+    pal: Palette,
+    visual: impl IntoElement,
+    title: &'static str,
+    hint: Option<&'static str>,
+    action: Option<Button>,
+) -> Div {
+    v_flex()
+        .size_full()
+        .overflow_hidden()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .px_4()
+        .text_center()
+        .child(div().text_color(pal.muted_fg).child(visual))
+        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title))
+        .children(hint.map(|hint| div().text_xs().text_color(pal.muted_fg).child(hint)))
+        .children(action.map(|button| div().pt_1().child(button)))
+}
+
 /// Dải tiêu đề của mỗi pane (chỉ hiện ở chế độ 2 cột để phân biệt Drive / Máy tính).
-pub fn pane_title(pal: Palette, text: &'static str, dot: Hsla) -> Div {
+/// `active`: khung đang nhận phím tắt.
+pub fn pane_title(pal: Palette, text: &'static str, dot: Hsla, active: bool) -> Div {
     h_flex()
         .h(px(28.))
         .w_full()
@@ -101,13 +124,13 @@ pub fn pane_title(pal: Palette, text: &'static str, dot: Hsla) -> Div {
         .items_center()
         .bg(pal.muted.opacity(0.35))
         .border_b_1()
-        .border_color(pal.border)
+        .border_color(if active { pal.primary } else { pal.border })
         .child(div().size(px(8.)).flex_none().rounded_full().bg(dot))
         .child(
             div()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal.muted_fg)
+                .text_color(if active { pal.fg } else { pal.muted_fg })
                 .child(text),
         )
 }

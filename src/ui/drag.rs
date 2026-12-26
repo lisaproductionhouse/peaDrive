@@ -50,6 +50,7 @@ impl PeaDriveApp {
     /// Luôn có mặt nhưng trong suốt (opacity 0); `drag_over` mới bật nó lên, và nó không chặn chuột.
     /// * khung Drive: hiện khi kéo tệp từ hệ điều hành HOẶC kéo mục từ khung Máy tính
     /// * khung Máy tính: chỉ hiện khi kéo mục từ khung Drive
+    ///
     /// Nơi không nhận được thì lớp phủ chuyển màu cảnh báo kèm lý do.
     pub(crate) fn drop_overlay(&self, pal: Palette, kind: PaneKind) -> Stateful<Div> {
         let lang = self.lang;

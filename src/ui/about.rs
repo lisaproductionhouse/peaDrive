@@ -2,8 +2,7 @@
 //! và (DEV) các nút giả lập trạng thái cập nhật để thử banner / màn hình khóa.
 
 use gpui_kit::component::{
-    Sizable as _,
-    WindowExt as _,
+    Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -131,7 +130,8 @@ impl PeaDriveApp {
                                 .text_color(pal.muted_fg)
                                 .child(format!("{} · {}", t(lang, Key::AboutBuilt), platform)),
                         )
-                        .child(dev),
+                        // Nút giả lập cập nhật chỉ có ở bản debug.
+                        .children(cfg!(debug_assertions).then_some(dev)),
                 )
                 .footer(dialog_footer(vec![
                     Button::new("about-check")

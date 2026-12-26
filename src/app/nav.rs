@@ -37,6 +37,9 @@ impl PeaDriveApp {
         let opened = match kind {
             PaneKind::Drive => self.drive_open_folder(id),
             PaneKind::Local => {
+                if self.local_show_drives {
+                    return;
+                }
                 self.local_path.push(id);
                 true
             }
@@ -47,7 +50,11 @@ impl PeaDriveApp {
     }
 
     fn drive_open_folder(&mut self, id: u32) -> bool {
-        if let Some(link) = self.link.as_mut() {
+        // Chế độ Link chỉ đi trong nội dung của link, không đụng tới đường dẫn của tài khoản.
+        if self.link_mode {
+            let Some(link) = self.link.as_mut() else {
+                return false;
+            };
             link.path.push(id);
             return true;
         }
@@ -58,12 +65,13 @@ impl PeaDriveApp {
             DriveArea::Trash => return false,
             DriveArea::Starred | DriveArea::Storage => {
                 let path = self.data.path_to(id);
-                let mine = self
-                    .data
-                    .drive_item(id)
-                    .map(|item| item.owner.is_me())
-                    .unwrap_or(true);
-                if mine {
+                // Thư mục thuộc cây nào do mục ở NGOÀI CÙNG quyết định: trong thư mục của tôi có thể
+                // có mục người khác tạo, và ngược lại.
+                let in_my_drive = path
+                    .first()
+                    .and_then(|root| self.data.drive_item(*root))
+                    .is_none_or(|root| root.owner.is_me());
+                if in_my_drive {
                     self.area = DriveArea::MyDrive;
                     self.my_path = path;
                 } else {
@@ -80,21 +88,24 @@ impl PeaDriveApp {
     pub(crate) fn go_back(&mut self, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
             PaneKind::Drive => {
-                if let Some(link) = self.link.as_mut() {
-                    link.path.pop();
+                let popped = if self.link_mode {
+                    self.link.as_mut().and_then(|link| link.path.pop())
                 } else {
                     match self.area {
-                        DriveArea::MyDrive => {
-                            self.my_path.pop();
-                        }
-                        DriveArea::SharedWithMe => {
-                            self.shared_path.pop();
-                        }
-                        _ => return,
+                        DriveArea::MyDrive => self.my_path.pop(),
+                        DriveArea::SharedWithMe => self.shared_path.pop(),
+                        _ => None,
                     }
+                };
+                // Đang ở gốc: giữ nguyên vùng chọn và từ khóa.
+                if popped.is_none() {
+                    return;
                 }
             }
             PaneKind::Local => {
+                if self.local_show_drives {
+                    return;
+                }
                 if self.local_path.pop().is_none() {
                     self.local_show_drives = true;
                 }
@@ -113,7 +124,10 @@ impl PeaDriveApp {
     ) {
         match kind {
             PaneKind::Drive => {
-                if let Some(link) = self.link.as_mut() {
+                if self.link_mode {
+                    let Some(link) = self.link.as_mut() else {
+                        return;
+                    };
                     link.path.truncate(depth);
                 } else {
                     match self.area {
@@ -149,16 +163,15 @@ impl PeaDriveApp {
         self.after_navigation(PaneKind::Local, window, cx);
     }
 
-    /// Sau mỗi lần đổi vị trí: bỏ vùng chọn và xóa ô tìm kiếm của khung đó.
+    /// Sau mỗi lần đổi vị trí: bỏ vùng chọn, cuộn về đầu và xóa ô tìm kiếm của khung đó.
     pub(crate) fn after_navigation(
         &mut self,
         kind: PaneKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let list = self.pane_list_mut(kind);
-        list.selected.clear();
-        list.anchor = None;
+        self.clear_selection(kind);
+        self.pane_list_mut(kind).scroll = UniformListScrollHandle::new();
         self.reset_search(kind, window, cx);
         cx.notify();
     }

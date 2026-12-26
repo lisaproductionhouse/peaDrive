@@ -1,8 +1,14 @@
 //! Các enum / struct trạng thái giao diện (không chứa dữ liệu Drive).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
+use gpui_kit::UniformListScrollHandle;
+
+use crate::data::NetError;
 use crate::i18n::Key;
+use crate::rows::Row;
 
 /// Bố cục làm việc: 1 cột (mặc định) hoặc 2 cột (Drive + Máy tính).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -55,11 +61,6 @@ impl DriveArea {
         }
     }
 
-    /// Khu vực có cây thư mục để đi vào / quay ra (các khu vực còn lại là danh sách phẳng).
-    pub fn is_browsable(self) -> bool {
-        matches!(self, DriveArea::MyDrive | DriveArea::SharedWithMe)
-    }
-
     /// Cách sắp xếp mặc định khi vào khu vực.
     pub fn default_sort(self) -> SortSpec {
         match self {
@@ -81,7 +82,7 @@ impl DriveArea {
 pub enum Connection {
     Ready,
     /// Lý do mất kết nối (hiện trong tooltip).
-    Lost(String),
+    Lost(NetError),
 }
 
 /// Hai khung làm việc.
@@ -138,17 +139,39 @@ impl SortSpec {
     }
 }
 
-/// Vùng chọn + cách sắp xếp của một khung.
+/// Vùng chọn, cách sắp xếp, vị trí cuộn và danh sách dòng đã dựng của một khung.
 #[derive(Default)]
 pub struct ListState {
     pub selected: HashSet<u32>,
     /// Mốc cho chọn dải bằng Shift.
     pub anchor: Option<u32>,
+    /// Dòng đang được điều khiển bằng bàn phím.
+    pub cursor: Option<u32>,
     pub sort: SortSpec,
     /// Nhấn chuột vào một dòng đang nằm trong vùng chọn nhiều dòng thì chưa thu vùng chọn ngay
     /// (còn phải kéo được cả nhóm). Nếu rốt cuộc chỉ là nhấp (không kéo) thì `row_click`
     /// mới thu vùng chọn về đúng dòng này.
     pub collapse_on_click: Option<u32>,
+    /// Vị trí cuộn của danh sách ảo.
+    pub scroll: UniformListScrollHandle,
+    /// Các dòng đã lọc + sắp xếp ở lần dựng gần nhất (xem `PeaDriveApp::rows`).
+    pub cache: RefCell<Option<(RowsKey, Rc<Vec<Row>>)>>,
+}
+
+/// Mọi thứ quyết định danh sách dòng của một khung: khóa đổi thì dựng lại danh sách.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RowsKey {
+    /// `MockData::revision`.
+    pub revision: u64,
+    /// Khu vực Drive, hoặc chỉ số ổ đĩa.
+    pub source: usize,
+    pub folder: Option<u32>,
+    /// Khung Drive: lượt mở link (0 = không ở Chế độ Link). Khung Máy tính: đang xem danh sách ổ đĩa?
+    pub mode: u64,
+    pub owned_only: bool,
+    pub sort: SortSpec,
+    /// Chữ đang tìm (chữ thường).
+    pub query: String,
 }
 
 /// Bốn thông số hiệu năng (Modal Cài đặt - Phần 7 sẽ cho sửa). Hàng đợi đã dùng `parallel_files`.

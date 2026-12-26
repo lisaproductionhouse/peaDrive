@@ -33,9 +33,14 @@ impl PeaDriveApp {
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_hidden();
+            .overflow_hidden()
+            // Phím tắt tác động lên khung vừa được bấm.
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.set_active_pane(PaneKind::Drive, cx);
+            }));
         if self.layout.is_dual() {
-            pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue));
+            let active = self.active_pane == PaneKind::Drive;
+            pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue, active));
         }
         if self.link_mode {
             pane = pane.child(self.link_bar(pal, cx));
@@ -59,10 +64,10 @@ impl PeaDriveApp {
             .into_any_element()
     }
 
-    /// Chế độ Link: ô dán link + nút Mở (hoặc Enter) + nút Thoát.
+    /// Chế độ Link: ô dán link + nút Mở (hoặc Enter) + nút Thoát; lỗi hiện ngay dưới ô.
     fn link_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
-        h_flex()
+        let row = h_flex()
             .h(px(42.))
             .w_full()
             .flex_none()
@@ -70,9 +75,6 @@ impl PeaDriveApp {
             .gap_2()
             .items_center()
             .overflow_hidden()
-            .border_b_1()
-            .border_color(pal.border)
-            .bg(pal.accent.opacity(0.25))
             .child(icons::link_mode().small().text_color(pal.muted_fg))
             .child(
                 div()
@@ -85,6 +87,7 @@ impl PeaDriveApp {
                     .primary()
                     .small()
                     .label(t(lang, Key::LinkOpen))
+                    .loading(self.link_loading)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_link(window, cx);
                     })),
@@ -98,7 +101,23 @@ impl PeaDriveApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.exit_link_mode(window, cx);
                     })),
-            )
+            );
+
+        v_flex()
+            .w_full()
+            .flex_none()
+            .border_b_1()
+            .border_color(pal.border)
+            .bg(pal.accent.opacity(0.25))
+            .child(row)
+            .children(self.link_error.map(|key| {
+                div()
+                    .px_3()
+                    .pb_2()
+                    .text_xs()
+                    .text_color(pal.danger)
+                    .child(t(lang, key))
+            }))
             .into_any_element()
     }
 
@@ -263,7 +282,8 @@ impl PeaDriveApp {
         let selected: Vec<&Row> = rows.iter().filter(|r| list.selected.contains(&r.id)).collect();
         let has_selection = !selected.is_empty();
         let can_modify = has_selection && selected.iter().all(|r| r.can_modify);
-        let editable = self.drive_area_is_editable();
+        // Tạo / tải lên chỉ trong "Drive của tôi" và thư mục có quyền sửa.
+        let editable = self.drive_can_add();
 
         let bar = h_flex()
             .h(px(38.))
@@ -293,7 +313,7 @@ impl PeaDriveApp {
         }
 
         if self.area == DriveArea::Trash {
-            let has_trash = self.data.drive_items.iter().any(|i| i.trashed);
+            let has_trash = self.data.has_trash();
             return bar
                 .child(
                     action_button(

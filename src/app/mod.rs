@@ -1,12 +1,13 @@
 //! View gốc của ứng dụng: giữ toàn bộ state giao diện và ghép các vùng UI lại với nhau.
 //!
 //! * `mod.rs`      - struct state, khởi tạo, dữ liệu hiển thị (`rows`), render gốc.
+//! * `commands.rs` - phím tắt và lệnh menu chuột phải (gọi lại đúng các `action_*`).
 //! * `nav.rs`      - đi vào / ra thư mục, đổi khu vực, đổi ổ đĩa.
-//! * `select.rs`   - chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc.
+//! * `select.rs`   - chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo, bàn phím), sắp xếp, lọc.
 //! * `actions.rs`  - thao tác file trên dữ liệu giả lập (tạo, đổi tên, xóa, tải...).
 //! * `accounts.rs` - đa tài khoản: chuyển, thêm, gỡ.
 //! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
-//! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình.
+//! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình, kết nối.
 //! * `smart.rs`    - Smart Upload: bật / dừng theo dõi thư mục.
 //! * `settings.rs` - Cài đặt hiệu năng, thư mục tải về mặc định, kiểm tra quyền ghi.
 //! * `update.rs`   - cập nhật phiên bản: banner, màn hình khóa khi bắt buộc cập nhật.
@@ -16,6 +17,7 @@
 
 mod accounts;
 mod actions;
+mod commands;
 mod dnd;
 mod link;
 mod nav;
@@ -25,6 +27,10 @@ mod settings;
 mod smart;
 mod update;
 
+pub(crate) use actions::picked_paths;
+
+use std::rc::Rc;
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
@@ -33,10 +39,10 @@ use crate::data::{
     LinkSession, MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME,
 };
 use crate::i18n::{Key, Lang, t};
-use crate::keys::{APP_KEY_CONTEXT, OpenSettings};
+use crate::keys::APP_KEY_CONTEXT;
 use crate::rows::{Row, sort_rows};
 use crate::state::{
-    AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind, UpdateState,
+    AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind, RowsKey, UpdateState,
 };
 use crate::ui::palette::Palette;
 
@@ -45,6 +51,8 @@ pub struct PeaDriveApp {
     pub(crate) lang: Lang,
     pub(crate) dark: bool,
     pub(crate) layout: LayoutMode,
+    /// Khung nhận phím tắt (có ý nghĩa ở chế độ 2 cột).
+    pub(crate) active_pane: PaneKind,
     // ── Khung Drive ──
     pub(crate) area: DriveArea,
     /// Chuỗi id thư mục đang mở trong "Drive của tôi" (rỗng = gốc).
@@ -65,20 +73,31 @@ pub struct PeaDriveApp {
     pub(crate) link_input: Entity<InputState>,
     /// Giữ đăng ký sự kiện (Enter trong ô dán link); thả ra là mất đăng ký.
     _link_sub: Subscription,
+    /// Tăng mỗi khi nội dung link đổi; kết quả đến muộn của một lượt mở cũ bị bỏ qua.
+    pub(crate) link_serial: u64,
+    pub(crate) link_loading: bool,
+    /// Lỗi của ô dán link (hiện ngay dưới ô), xóa khi người dùng sửa ô.
+    pub(crate) link_error: Option<Key>,
     // ── Khung Máy tính ──
     pub(crate) local_volume: usize,
     pub(crate) local_path: Vec<u32>,
     pub(crate) local_show_drives: bool,
     pub(crate) local_list: ListState,
+    /// Một dòng vừa nhận chuột phải (bấm chuột phải vào chỗ trống thì bỏ chọn).
+    pub(crate) row_right_clicked: bool,
     // ── Hàng đợi / kết nối ──
     pub(crate) queue_open: bool,
+    pub(crate) queue_scroll: UniformListScrollHandle,
     pub(crate) connection: Connection,
+    pub(crate) reconnecting: bool,
     /// Thông số hiệu năng (Modal Cài đặt - Phần 7). Hàng đợi đã dùng `parallel_files`.
     pub(crate) settings: AppSettings,
     /// Bộ sinh số cho phần mô phỏng tiến trình.
     pub(crate) sim_rng: SimRng,
+    /// Số lượt quét tệp thả vào đang chạy nền.
+    pub(crate) scanning: usize,
     // ── Phím tắt / cập nhật phiên bản ──
-    /// View gốc giữ tiêu điểm để nhận phím tắt toàn cục (`OpenSettings`).
+    /// View gốc giữ tiêu điểm để nhận phím tắt.
     pub(crate) focus_handle: FocusHandle,
     pub(crate) update: UpdateState,
     /// Banner "có bản mới" đã bị ẩn ("Để sau")?
@@ -97,8 +116,10 @@ pub struct PeaDriveApp {
 impl PeaDriveApp {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let lang = Lang::default();
-        let drive_search = Self::make_search_input(window, cx, lang, String::new());
-        let local_search = Self::make_search_input(window, cx, lang, String::new());
+        let drive_search =
+            Self::make_search_input(window, cx, lang, String::new(), PaneKind::Drive);
+        let local_search =
+            Self::make_search_input(window, cx, lang, String::new(), PaneKind::Local);
         let (link_input, link_sub) = Self::make_link_input(window, cx, lang, String::new());
         Self::start_transfer_simulation(cx);
         let focus_handle = cx.focus_handle();
@@ -107,6 +128,7 @@ impl PeaDriveApp {
             lang,
             dark: true,
             layout: LayoutMode::default(),
+            active_pane: PaneKind::Drive,
             area: DriveArea::default(),
             my_path: START_DRIVE_PATH.to_vec(),
             shared_path: Vec::new(),
@@ -118,14 +140,21 @@ impl PeaDriveApp {
             link: None,
             link_input,
             _link_sub: link_sub,
+            link_serial: 0,
+            link_loading: false,
+            link_error: None,
             local_volume: START_LOCAL_VOLUME,
             local_path: START_LOCAL_PATH.to_vec(),
             local_show_drives: false,
             local_list: ListState::default(),
+            row_right_clicked: false,
             queue_open: false,
+            queue_scroll: UniformListScrollHandle::new(),
             connection: Connection::Ready,
+            reconnecting: false,
             settings: AppSettings::default(),
             sim_rng: SimRng::new(0x9E37_79B9_7F4A_7C15),
+            scanning: 0,
             focus_handle,
             update: UpdateState::UpToDate,
             update_dismissed: false,
@@ -145,6 +174,7 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
         lang: Lang,
         value: String,
+        kind: PaneKind,
     ) -> Entity<InputState> {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -153,6 +183,15 @@ impl PeaDriveApp {
         });
         // Gõ chữ -> vẽ lại để lọc danh sách ngay.
         cx.observe(&input, |_this, _input, cx| cx.notify()).detach();
+        // Từ khóa đổi thì cuộn danh sách về đầu.
+        cx.subscribe(&input, move |this, _input, event: &InputEvent, _cx| {
+            if matches!(event, InputEvent::Change) {
+                this.pane_list(kind)
+                    .scroll
+                    .scroll_to_item(0, ScrollStrategy::Top);
+            }
+        })
+        .detach();
         input
     }
 
@@ -171,10 +210,13 @@ impl PeaDriveApp {
         let subscription = cx.subscribe_in(
             &input,
             window,
-            |this, _input, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    this.open_link(window, cx);
+            |this, _input, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.open_link(window, cx),
+                InputEvent::Change if this.link_error.is_some() => {
+                    this.link_error = None;
+                    cx.notify();
                 }
+                _ => {}
             },
         );
         (input, subscription)
@@ -185,8 +227,10 @@ impl PeaDriveApp {
         let drive_text = self.drive_search.read(cx).value().to_string();
         let local_text = self.local_search.read(cx).value().to_string();
         let link_text = self.link_input.read(cx).value().to_string();
-        self.drive_search = Self::make_search_input(window, cx, self.lang, drive_text);
-        self.local_search = Self::make_search_input(window, cx, self.lang, local_text);
+        self.drive_search =
+            Self::make_search_input(window, cx, self.lang, drive_text, PaneKind::Drive);
+        self.local_search =
+            Self::make_search_input(window, cx, self.lang, local_text, PaneKind::Local);
         let (input, subscription) = Self::make_link_input(window, cx, self.lang, link_text);
         self.link_input = input;
         self._link_sub = subscription;
@@ -194,6 +238,7 @@ impl PeaDriveApp {
 
     /// Xóa nội dung ô dán link.
     pub(crate) fn reset_link_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.release_focus(&self.link_input.clone(), window, cx);
         let (input, subscription) = Self::make_link_input(window, cx, self.lang, String::new());
         self.link_input = input;
         self._link_sub = subscription;
@@ -209,10 +254,42 @@ impl PeaDriveApp {
         if self.search_query(kind, cx).is_empty() {
             return;
         }
-        let input = Self::make_search_input(window, cx, self.lang, String::new());
+        self.release_focus(&self.pane_search(kind).clone(), window, cx);
+        let input = Self::make_search_input(window, cx, self.lang, String::new(), kind);
         match kind {
             PaneKind::Drive => self.drive_search = input,
             PaneKind::Local => self.local_search = input,
+        }
+    }
+
+    /// Ô nhập sắp bị thay hoặc ẩn mà đang giữ tiêu điểm thì trả tiêu điểm về view gốc, nếu không
+    /// phím tắt sẽ không còn nhận.
+    pub(crate) fn release_focus(
+        &self,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if input.focus_handle(cx).is_focused(window) {
+            self.focus_handle.focus(window, cx);
+        }
+    }
+
+    // ── Bố cục & khung đang dùng ──────────────────────────────────────────
+
+    pub(crate) fn toggle_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.layout = self.layout.toggled();
+        if !self.layout.is_dual() {
+            self.release_focus(&self.local_search.clone(), window, cx);
+            self.active_pane = PaneKind::Drive;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_active_pane(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
+        if self.active_pane != kind {
+            self.active_pane = kind;
+            cx.notify();
         }
     }
 
@@ -246,8 +323,8 @@ impl PeaDriveApp {
 
     /// Chuỗi id thư mục đang mở của khung Drive (khu vực phẳng => rỗng).
     pub(crate) fn current_drive_path(&self) -> &[u32] {
-        if let Some(link) = &self.link {
-            return link.path.as_slice();
+        if self.link_mode {
+            return self.link.as_ref().map_or(&[], |link| link.path.as_slice());
         }
         match self.area {
             DriveArea::MyDrive => self.my_path.as_slice(),
@@ -259,19 +336,63 @@ impl PeaDriveApp {
     // ── Dữ liệu hiển thị ──────────────────────────────────────────────────
 
     /// Các dòng đang hiển thị của một khung: đã lọc (tìm kiếm / "của tôi") và đã sắp xếp.
-    pub(crate) fn rows(&self, kind: PaneKind, cx: &App) -> Vec<Row> {
+    ///
+    /// Kết quả được giữ lại tới khi `RowsKey` đổi, nên vẽ lại liên tục (tiến trình truyền tải, gõ phím)
+    /// không phải lọc và sắp xếp lại hàng nghìn dòng.
+    pub(crate) fn rows(&self, kind: PaneKind, cx: &App) -> Rc<Vec<Row>> {
+        let key = self.rows_key(kind, cx);
+        let cache = &self.pane_list(kind).cache;
+        if let Some((cached, rows)) = cache.borrow().as_ref()
+            && *cached == key
+        {
+            return rows.clone();
+        }
+        let rows = Rc::new(self.build_rows(kind, &key.query));
+        *cache.borrow_mut() = Some((key, rows.clone()));
+        rows
+    }
+
+    fn rows_key(&self, kind: PaneKind, cx: &App) -> RowsKey {
+        let revision = self.data.revision();
+        let sort = self.pane_list(kind).sort;
         let query = self.search_query(kind, cx);
+        match kind {
+            PaneKind::Drive => RowsKey {
+                revision,
+                source: self.area as usize,
+                folder: self.current_drive_path().last().copied(),
+                mode: if self.link_mode {
+                    self.link_serial + 1
+                } else {
+                    0
+                },
+                owned_only: self.owned_filter_active(),
+                sort,
+                query,
+            },
+            PaneKind::Local => RowsKey {
+                revision,
+                source: self.local_volume,
+                folder: self.local_path.last().copied(),
+                mode: u64::from(self.local_show_drives),
+                owned_only: false,
+                sort,
+                query,
+            },
+        }
+    }
+
+    fn build_rows(&self, kind: PaneKind, query: &str) -> Vec<Row> {
         let mut rows: Vec<Row> = match kind {
             PaneKind::Drive => {
-                if let Some(link) = &self.link {
-                    let parent = link.path.last().copied();
-                    link.children(parent)
-                        .into_iter()
-                        .map(Row::from_link)
-                        .collect()
-                } else if self.link_mode {
-                    // Đang chờ người dùng dán link.
-                    Vec::new()
+                if self.link_mode {
+                    // Chưa có nội dung = đang chờ người dùng dán link (hoặc đang mở).
+                    self.link.as_ref().map_or_else(Vec::new, |link| {
+                        link.children(link.path.last().copied())
+                            .into_iter()
+                            .map(Row::from_link)
+                            .collect()
+                    })
                 } else {
                     let folder = self.current_drive_path().last().copied();
                     self.data
@@ -286,18 +407,19 @@ impl PeaDriveApp {
                     Vec::new()
                 } else {
                     let parent = self.local_path.last().copied();
+                    let writable = self.local_folder_writable(parent);
                     self.data
                         .local_children(self.local_volume, parent)
                         .into_iter()
-                        .map(Row::from_local)
+                        .map(|entry| Row::from_local(entry, writable))
                         .collect()
                 }
             }
         };
         if !query.is_empty() {
-            rows.retain(|r| r.name.to_lowercase().contains(&query));
+            rows.retain(|r| r.name.to_lowercase().contains(query));
         }
-        if kind == PaneKind::Drive && self.owned_only {
+        if kind == PaneKind::Drive && self.owned_filter_active() {
             rows.retain(|r| r.other_owner.is_none());
         }
         sort_rows(&mut rows, self.pane_list(kind).sort);
@@ -308,15 +430,33 @@ impl PeaDriveApp {
     pub(crate) fn selected_rows(&self, kind: PaneKind, cx: &App) -> Vec<Row> {
         let list = self.pane_list(kind);
         self.rows(kind, cx)
-            .into_iter()
+            .iter()
             .filter(|r| list.selected.contains(&r.id))
+            .cloned()
             .collect()
     }
 }
 
+/// Chiều cao panel hàng đợi: 30% cửa sổ, trong khoảng 160–300 px để danh sách tệp vẫn đủ chỗ.
+fn queue_height(viewport: Pixels) -> Pixels {
+    px((f32::from(viewport) * 0.3).clamp(160.0, 300.0))
+}
+
 impl Render for PeaDriveApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = Palette::from_app(cx, self.dark);
+
+        // Bắt buộc cập nhật: chỉ dựng màn hình khóa - phía sau không còn nút hay phím tắt nào.
+        if self.is_update_locked() {
+            return div()
+                .size_full()
+                .track_focus(&self.focus_handle)
+                .bg(pal.bg)
+                .text_color(pal.fg)
+                .child(self.render_update_lock(pal, cx))
+                .into_any_element();
+        }
+
         let dual = self.layout.is_dual();
 
         // Vùng làm việc chính: 1 pane (Drive) hoặc 2 pane (Drive | Máy tính).
@@ -338,21 +478,20 @@ impl Render for PeaDriveApp {
             main = main.child(self.render_download_bar(pal, cx));
         }
         if self.queue_open {
-            main = main.child(self.render_queue_panel(pal, cx));
+            let height = queue_height(window.viewport_size().height);
+            main = main.child(self.render_queue_panel(pal, height, cx));
         }
 
-        let mut root = v_flex()
+        let root = v_flex()
             .size_full()
-            // Phím tắt: view gốc giữ tiêu điểm + ngữ cảnh phím để nhận `OpenSettings` (Ctrl+,).
+            // Phím tắt: view gốc giữ tiêu điểm + ngữ cảnh phím; hành động gắn ở `with_commands`.
             .key_context(APP_KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.action_open_settings(window, cx);
-            }))
             .bg(pal.bg)
             .text_color(pal.fg)
             .child(self.render_header(pal, cx))
             .children(self.render_update_banner(pal, cx))
+            .children(self.render_offline_banner(pal, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -362,6 +501,7 @@ impl Render for PeaDriveApp {
                     .child(main),
             )
             .child(self.render_status_bar(pal, cx));
+        let mut root = self.with_commands(root, cx);
 
         // Lớp phủ: menu tài khoản (vẽ sau cùng nên nằm trên mọi thứ khác trừ hộp thoại).
         if self.account_menu_open {
@@ -370,10 +510,6 @@ impl Render for PeaDriveApp {
         if self.smart_menu_open {
             root = root.child(self.render_smart_menu(pal, cx));
         }
-        // Bắt buộc cập nhật: lớp khóa phủ kín mọi thứ (vẽ cuối cùng nên nằm trên cùng).
-        if self.is_update_locked() {
-            root = root.child(self.render_update_lock(pal, cx));
-        }
-        root
+        root.into_any_element()
     }
 }

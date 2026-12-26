@@ -10,11 +10,12 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputState},
+    notification::Notification,
     v_flex,
 };
 use gpui_kit::*;
 
-use crate::app::PeaDriveApp;
+use crate::app::{PeaDriveApp, picked_paths};
 use crate::data::SmartConfig;
 use crate::i18n::{Key, Lang, smart_dest, t};
 use crate::state::{PHOTO_KINDS, VIDEO_KINDS};
@@ -76,23 +77,27 @@ impl SmartUploadForm {
     }
 
     /// Nút "Chọn…": hộp thoại chọn thư mục của hệ điều hành.
-    fn choose_source(&mut self, cx: &mut Context<Self>) {
+    fn choose_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: None,
         });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = prompt.await {
-                if let Some(path) = paths.first() {
-                    let text = path.display().to_string();
-                    let _ = this.update(cx, |form, cx| {
-                        form.source = Some(text);
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = picked_paths(prompt.await);
+            let _ = this.update_in(cx, |form, window, cx| match outcome {
+                Ok(paths) => {
+                    if let Some(path) = paths.and_then(|p| p.into_iter().next()) {
+                        form.source = Some(path.display().to_string());
                         cx.notify();
-                    });
+                    }
                 }
-            }
+                Err(()) => {
+                    let message = t(form.lang, Key::ErrPicker);
+                    window.push_notification(Notification::error(message), cx);
+                }
+            });
         })
         .detach();
     }
@@ -204,8 +209,8 @@ impl Render for SmartUploadForm {
                                 .small()
                                 .icon(IconName::Folder)
                                 .label(t(lang, Key::SmartChoose))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.choose_source(cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.choose_source(window, cx);
                                 })),
                         ),
                     ),

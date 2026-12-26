@@ -124,9 +124,8 @@ impl PeaDriveApp {
             } else {
                 t(lang, Key::TipLayoutDual)
             })
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.layout = this.layout.toggled();
-                cx.notify();
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.toggle_columns(window, cx);
             }));
 
         let lang_btn = Button::new("btn-lang")
@@ -172,16 +171,20 @@ impl PeaDriveApp {
             .label(format!("{} ({})", t(lang, Key::Transfers), task_count))
             .selected(self.queue_open)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.queue_open = !this.queue_open;
-                cx.notify();
+                this.toggle_queue(cx);
             }));
 
         // Modal Cài đặt (cũng mở bằng Ctrl+, / Cmd+,).
+        let settings_tip: SharedString = if cfg!(target_os = "macos") {
+            t(lang, Key::TipSettings).replace("Ctrl+,", "⌘,").into()
+        } else {
+            t(lang, Key::TipSettings).into()
+        };
         let settings_btn = Button::new("btn-settings")
             .ghost()
             .small()
             .icon(IconName::Settings)
-            .tooltip(t(lang, Key::TipSettings))
+            .tooltip(settings_tip)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_open_settings(window, cx);
             }));
