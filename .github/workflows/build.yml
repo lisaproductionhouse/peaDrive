@@ -1,11 +1,9 @@
-name: Build Windows EXE
+name: Build peaDrive (GPUI)
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: ["gpui"]
     tags: ["v*"]
-  pull_request:
-    branches: ["main", "master"]
   workflow_dispatch:
 
 permissions:
@@ -21,20 +19,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (1.94)
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.94"
+          toolchain: "1.100"
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --workspace
+        run: cargo build --release
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: peabattery-windows-exe
-          path: target/release/*.exe
+          name: peadrive-windows-gpui
+          path: target/release/peaDrive.exe
           if-no-files-found: error
