@@ -8,6 +8,7 @@ pub mod widgets;
 
 mod about;
 mod account_menu;
+mod coffee;
 mod download_bar;
 mod drive_pane;
 mod file_list;

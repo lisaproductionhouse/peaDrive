@@ -1,8 +1,8 @@
 //! Thao tác file trên dữ liệu giả lập: tạo thư mục, đổi tên, chia sẻ link, thùng rác,
 //! khôi phục, xóa vĩnh viễn, tải xuống / tải lên (đưa vào hàng đợi), chọn theo danh sách tên.
 //!
-//! Mỗi `action_*` tự kiểm tra điều kiện (khu vực, quyền, Chế độ Link) vì có thể được gọi từ nút,
-//! phím tắt hoặc menu chuột phải; sau đó mới mở hộp thoại (xem `ui/dialogs.rs`) hoặc ghi vào
+//! Mỗi `action_*` tự kiểm tra điều kiện (khu vực, quyền) vì có thể được gọi từ nút, phím tắt hoặc menu
+//! chuột phải; thiếu quyền thì báo cho người dùng. Đủ điều kiện mới mở hộp thoại (xem `ui/dialogs.rs`) hoặc ghi vào
 //! `self.data`. Khi nối Drive thật chỉ cần thay phần ghi vào `self.data` bằng lời gọi API.
 
 use std::io::Read as _;
@@ -39,11 +39,6 @@ const MAX_LIST_BYTES: u64 = 2 * 1024 * 1024;
 impl PeaDriveApp {
     // ── Điều kiện ─────────────────────────────────────────────────────────
 
-    /// Khung Drive đang ở nơi tạo / tải lên được: "Drive của tôi", không phải Chế độ Link.
-    pub(crate) fn drive_area_is_editable(&self) -> bool {
-        !self.link_mode && self.area == DriveArea::MyDrive
-    }
-
     /// Thư mục Drive này có nhận mục mới không? (`None` = gốc "Drive của tôi").
     pub(crate) fn drive_folder_writable(&self, folder: Option<u32>) -> bool {
         folder.is_none_or(|id| {
@@ -53,10 +48,43 @@ impl PeaDriveApp {
         })
     }
 
+    /// Vì sao không thêm được mục (tạo thư mục / tải lên) vào thư mục Drive `folder`? `None` = thêm được.
+    /// Chỉ "Drive của tôi" và link tới thư mục là nơi thêm được, và phải có quyền sửa ở đó.
+    pub(crate) fn drive_add_block(&self, folder: Option<u32>) -> Option<Key> {
+        if self.link_mode {
+            match &self.link {
+                None => return Some(Key::DropBlockedNoLink),
+                Some(link) if !link.is_folder => return Some(Key::DropBlockedFileLink),
+                Some(_) => {}
+            }
+        } else if self.area != DriveArea::MyDrive {
+            return Some(Key::DropBlockedArea);
+        }
+        (!self.drive_folder_writable(folder)).then_some(Key::DropBlockedViewOnly)
+    }
+
     /// Tạo thư mục / tải lên được vào thư mục Drive đang mở?
     pub(crate) fn drive_can_add(&self) -> bool {
-        self.drive_area_is_editable()
-            && self.drive_folder_writable(self.current_drive_path().last().copied())
+        self.drive_add_block(self.drive_folder()).is_none()
+    }
+
+    /// Phím tắt tạo / tải lên bị từ chối: báo lý do nếu là do link hoặc thư mục không cho quyền.
+    pub(crate) fn explain_add_block(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(key @ (Key::DropBlockedViewOnly | Key::DropBlockedFileLink)) =
+            self.drive_add_block(self.drive_folder())
+        {
+            window.push_notification(Notification::warning(t(self.lang, key)), cx);
+        }
+    }
+
+    /// Các mục đang chọn ở khung Drive có mục chỉ được xem => báo và trả về `true`.
+    fn deny_view_only(&self, rows: &[Row], window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let denied = rows.iter().any(|r| !r.can_modify);
+        if denied {
+            let message = t(self.lang, Key::ToastViewOnlyItem);
+            window.push_notification(Notification::warning(message), cx);
+        }
+        denied
     }
 
     /// Tạo thư mục được trong thư mục máy tính đang mở?
@@ -67,11 +95,6 @@ impl PeaDriveApp {
     /// Đang xem thùng rác?
     pub(crate) fn in_trash(&self) -> bool {
         !self.link_mode && self.area == DriveArea::Trash
-    }
-
-    /// Các mục Drive đang xem có sửa được không (không phải nội dung link, không nằm trong thùng rác)?
-    pub(crate) fn drive_items_are_live(&self) -> bool {
-        !self.link_mode && self.area != DriveArea::Trash
     }
 
     // ── Tạo thư mục ───────────────────────────────────────────────────────
@@ -87,6 +110,9 @@ impl PeaDriveApp {
             PaneKind::Local => self.local_can_add(),
         };
         if !allowed {
+            if kind == PaneKind::Drive {
+                self.explain_add_block(window, cx);
+            }
             return;
         }
         let lang = self.lang;
@@ -127,7 +153,7 @@ impl PeaDriveApp {
         }
         match kind {
             PaneKind::Drive => {
-                let parent = self.current_drive_path().last().copied();
+                let parent = self.drive_folder();
                 self.data.create_drive_folder(parent, name.clone());
             }
             PaneKind::Local => {
@@ -151,7 +177,7 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         let allowed = match kind {
-            PaneKind::Drive => self.drive_items_are_live(),
+            PaneKind::Drive => !self.in_trash(),
             PaneKind::Local => !self.local_show_drives,
         };
         if !allowed {
@@ -162,8 +188,14 @@ impl PeaDriveApp {
         let [row] = rows.as_slice() else {
             return;
         };
-        if !row.can_modify {
-            return;
+        match kind {
+            PaneKind::Drive => {
+                if self.deny_view_only(&rows, window, cx) {
+                    return;
+                }
+            }
+            PaneKind::Local if !row.can_modify => return,
+            PaneKind::Local => {}
         }
         let id = row.id;
         let current = row.name.clone();
@@ -253,11 +285,11 @@ impl PeaDriveApp {
     // ── Chia sẻ link ──────────────────────────────────────────────────────
 
     pub(crate) fn action_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.drive_items_are_live() {
+        if self.in_trash() {
             return;
         }
         let rows = self.selected_rows(PaneKind::Drive, cx);
-        if rows.is_empty() || rows.iter().any(|r| !r.can_modify) {
+        if rows.is_empty() || self.deny_view_only(&rows, window, cx) {
             return;
         }
         let links: Vec<(String, String)> = rows
@@ -270,12 +302,12 @@ impl PeaDriveApp {
     // ── Thùng rác ─────────────────────────────────────────────────────────
 
     pub(crate) fn action_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.drive_items_are_live() {
+        if self.in_trash() {
             return;
         }
         let lang = self.lang;
         let rows = self.selected_rows(PaneKind::Drive, cx);
-        if rows.is_empty() || rows.iter().any(|r| !r.can_modify) {
+        if rows.is_empty() || self.deny_view_only(&rows, window, cx) {
             return;
         }
         let ids: Vec<u32> = rows.iter().map(|r| r.id).collect();
@@ -401,6 +433,10 @@ impl PeaDriveApp {
         self.my_path.truncate(mine);
         let shared = self.data.live_path_len(&self.shared_path);
         self.shared_path.truncate(shared);
+        if let Some(link) = self.link.as_mut() {
+            let live = self.data.live_path_len(&link.path);
+            link.path.truncate(live);
+        }
     }
 
     // ── Tải xuống / tải lên (đưa vào hàng đợi) ────────────────────────────
@@ -491,7 +527,7 @@ impl PeaDriveApp {
         let account = self.data.active_account().email.clone();
         for row in rows {
             let total = if row.is_folder() {
-                self.drive_folder_total(row.id)
+                self.data.folder_size(row.id)
             } else {
                 row.size.unwrap_or(0)
             };
@@ -506,7 +542,11 @@ impl PeaDriveApp {
     /// Tải các mục đang chọn ở khung Máy tính lên thư mục Drive đang mở.
     pub(crate) fn action_upload_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Chỉ khi cả hai khung đang hiện: vùng chọn của khung đã ẩn không được tác động.
-        if !self.layout.is_dual() || self.local_show_drives || !self.drive_can_add() {
+        if !self.layout.is_dual() || self.local_show_drives {
+            return;
+        }
+        if !self.drive_can_add() {
+            self.explain_add_block(window, cx);
             return;
         }
         let lang = self.lang;
@@ -527,14 +567,6 @@ impl PeaDriveApp {
         let message = tf(lang, Key::ToastQueued, &items(lang, rows.len()));
         window.push_notification(Notification::success(message), cx);
         cx.notify();
-    }
-
-    /// Tổng dung lượng một thư mục của khung Drive (nội dung link hoặc Drive của tài khoản).
-    pub(crate) fn drive_folder_total(&self, id: u32) -> u64 {
-        match &self.link {
-            Some(link) => link.folder_size(id),
-            None => self.data.folder_size(id),
-        }
     }
 
     // ── Chọn theo danh sách tên (.txt) ────────────────────────────────────

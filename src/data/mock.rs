@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::models::{
-    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LocalEntry, LocalVolume,
-    NetError, Owner, QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
+    Access, Account, Direction, DriveItem, ItemKind, LinkSession, LinkTarget, LocalEntry,
+    LocalVolume, NetError, Owner, QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
 };
 use crate::state::DriveArea;
 
@@ -19,6 +19,10 @@ const MOCK_NOW: &str = "2026-12-10 09:41";
 /// Thư mục "Drone Library" được chèn thêm chừng này tệp để thử danh sách ảo với thư mục rất lớn.
 const DRONE_LIBRARY: u32 = 112;
 const DRONE_LIBRARY_FILES: u32 = 5_000;
+
+/// "Cha" của thư mục gốc mọi link đã mở. Không phải id của mục nào, nên nội dung link không lẫn vào
+/// "Drive của tôi" / "Được chia sẻ với tôi" mà vẫn dùng được mọi thao tác trên cây Drive.
+const LINK_SPACE: u32 = u32::MAX;
 
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
@@ -52,6 +56,8 @@ pub struct MockData {
     pub drive_items: Vec<DriveItem>,
     /// Cây Drive của từng tài khoản; chỗ của tài khoản đang dùng để trống (dữ liệu đang ở `drive_items`).
     stash: Vec<Vec<DriveItem>>,
+    /// Link đã mở trong phiên này và thư mục gốc của nó (nằm trong cây của tài khoản đã mở link).
+    links: Vec<(LinkTarget, u32)>,
     pub local_volumes: Vec<LocalVolume>,
     /// Toàn bộ cây tệp cục bộ của mọi ổ đĩa (liên kết bằng `volume` + `parent`).
     pub local_entries: Vec<LocalEntry>,
@@ -406,6 +412,7 @@ impl MockData {
             active: 0,
             drive_items,
             stash: vec![Vec::new(), tree_minh(), tree_archive()],
+            links: Vec::new(),
             local_volumes,
             local_entries,
             download_dir: "C:\\Users\\Pea\\Downloads\\peaDrive".to_string(),
@@ -479,12 +486,41 @@ impl MockData {
         true
     }
 
-    // ── Chế độ Link ───────────────────────────────────────────────────────
+    // ── Link Drive ────────────────────────────────────────────────────────
 
-    /// Mở một link chia sẻ Drive (giả lập). `None` nếu không phải link Drive hợp lệ.
-    pub fn open_link(url: &str) -> Option<LinkSession> {
-        let (is_folder, token) = parse_drive_link(url)?;
-        Some(mock_link_content(is_folder, &token))
+    /// Nhận dạng một link chia sẻ Drive. `None` nếu không phải link Drive hợp lệ.
+    pub fn parse_link(url: &str) -> Option<LinkTarget> {
+        parse_drive_link(url)
+    }
+
+    /// Tải nội dung của link vào cây Drive (giả lập) và trả về phiên xem. Mở lại một link đã mở thì
+    /// dùng lại đúng nội dung đó, kể cả những thay đổi đã làm.
+    pub fn mount_link(&mut self, target: &LinkTarget) -> LinkSession {
+        // Mỗi tài khoản có cây riêng nên chỉ dùng lại khi gốc còn nằm trong cây đang dùng.
+        let known = self
+            .links
+            .iter()
+            .find(|(seen, root)| seen == target && self.drive_item(*root).is_some())
+            .map(|(_, root)| *root);
+        let root = known.unwrap_or_else(|| {
+            // Id trong `mock_link_content` tính từ 0 (= gốc); dời sang dải id còn trống.
+            let mut items = mock_link_content(target);
+            let base = self.next_id;
+            self.next_id = base + items.iter().map(|i| i.id).max().unwrap_or(0) + 1;
+            for item in &mut items {
+                item.id += base;
+                item.parent = Some(item.parent.map_or(LINK_SPACE, |parent| parent + base));
+            }
+            self.drive_items.extend(items);
+            self.links.push((target.clone(), base));
+            self.touch();
+            base
+        });
+        LinkSession {
+            root,
+            is_folder: target.is_folder,
+            path: Vec::new(),
+        }
     }
 
     // ── Truy vấn ──────────────────────────────────────────────────────────
@@ -1194,9 +1230,9 @@ fn tree_starter() -> Vec<DriveItem> {
 
 // ── Link chia sẻ (giả lập) ────────────────────────────────────────────────
 
-/// Nhận dạng link Drive: trả về (là thư mục?, mã trong link). Hỗ trợ
-/// `.../folders/<id>`, `.../file/d/<id>/...` và `...?id=<id>`.
-fn parse_drive_link(url: &str) -> Option<(bool, String)> {
+/// Nhận dạng link Drive. Hỗ trợ `.../folders/<id>`, `.../file/d/<id>/...` và `...?id=<id>`;
+/// thêm `role=viewer` (hoặc `role=reader`) để giả lập link chỉ xem.
+fn parse_drive_link(url: &str) -> Option<LinkTarget> {
     let url = url.trim();
     let lower = url.to_lowercase();
     if !(lower.contains("drive.google.com") || lower.contains("docs.google.com")) {
@@ -1214,44 +1250,46 @@ fn parse_drive_link(url: &str) -> Option<(bool, String)> {
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
         .collect();
-    if token.len() < 6 {
-        None
-    } else {
-        Some((is_folder, token))
-    }
+    (token.len() >= 6).then(|| LinkTarget {
+        is_folder,
+        token,
+        view_only: lower.contains("role=viewer") || lower.contains("role=reader"),
+    })
 }
 
 /// Nội dung giả lập của một link: thư mục có vài thư mục con + tệp, hoặc một tệp đơn.
-fn mock_link_content(is_folder: bool, token: &str) -> LinkSession {
-    let short: String = token.chars().take(6).collect();
-    let by = |item: DriveItem| item.by(("Link owner", "owner@example.com"), Access::ViewOnly);
-
-    if is_folder {
-        let items = vec![
-            by(dfolder(50_001, None, "Raw", "2026-11-30 22:10")),
-            by(dfolder(50_002, None, "Selects", "2026-12-01 09:30")),
-            by(dfile(50_003, None, "Brief.pdf", mib(3.1), "2026-11-28 10:00")),
-            by(dfile(50_004, None, "Reference_cut.mp4", gib(1.3), "2026-12-01 09:45")),
-            by(dfile(50_005, None, "Notes.txt", kib(2.0), "2026-11-28 10:05")),
-            by(dfile(50_011, Some(50_001), "A001_C001.MXF", gib(5.2), "2026-11-30 21:40")),
-            by(dfile(50_012, Some(50_001), "A001_C002.MXF", gib(4.8), "2026-11-30 22:00")),
-            by(dfile(50_013, Some(50_001), "A001_C003.MXF", gib(5.0), "2026-11-30 22:10")),
-            by(dfile(50_021, Some(50_002), "select_01.MOV", gib(1.2), "2026-12-01 09:10")),
-            by(dfile(50_022, Some(50_002), "select_02.MOV", gib(0.9), "2026-12-01 09:30")),
-        ];
-        LinkSession {
-            title: format!("Shared folder · {short}"),
-            items,
-            path: Vec::new(),
-        }
+/// Id tính từ 0 (gốc); `mount_link` dời sang id thật.
+fn mock_link_content(target: &LinkTarget) -> Vec<DriveItem> {
+    let short: String = target.token.chars().take(6).collect();
+    let access = if target.view_only {
+        Access::ViewOnly
     } else {
+        Access::Edit
+    };
+    let by = |item: DriveItem| item.by(("Link owner", "owner@example.com"), access);
+    let folder = |id, parent, name: &str, modified| by(dfolder(id, parent, name, modified));
+    let file = |id, parent, name, size, modified| by(dfile(id, Some(parent), name, size, modified));
+
+    if !target.is_folder {
         let name = "Interview_Final_v3.mp4";
-        LinkSession {
-            title: format!("{name} · {short}"),
-            items: vec![by(dfile(50_001, None, name, gib(2.4), "2026-12-04 18:20"))],
-            path: Vec::new(),
-        }
+        return vec![
+            folder(0, None, &format!("{name} · {short}"), "2026-12-04 18:20"),
+            file(1, 0, name, gib(2.4), "2026-12-04 18:20"),
+        ];
     }
+    vec![
+        folder(0, None, &format!("Shared folder · {short}"), "2026-12-01 09:45"),
+        folder(1, Some(0), "Raw", "2026-11-30 22:10"),
+        folder(2, Some(0), "Selects", "2026-12-01 09:30"),
+        file(3, 0, "Brief.pdf", mib(3.1), "2026-11-28 10:00"),
+        file(4, 0, "Reference_cut.mp4", gib(1.3), "2026-12-01 09:45"),
+        file(5, 0, "Notes.txt", kib(2.0), "2026-11-28 10:05"),
+        file(11, 1, "A001_C001.MXF", gib(5.2), "2026-11-30 21:40"),
+        file(12, 1, "A001_C002.MXF", gib(4.8), "2026-11-30 22:00"),
+        file(13, 1, "A001_C003.MXF", gib(5.0), "2026-11-30 22:10"),
+        file(21, 2, "select_01.MOV", gib(1.2), "2026-12-01 09:10"),
+        file(22, 2, "select_02.MOV", gib(0.9), "2026-12-01 09:30"),
+    ]
 }
 
 /// Bộ sinh số giả ngẫu nhiên nhỏ (xorshift64) cho phần mô phỏng, khỏi phải thêm crate `rand`.
@@ -1337,6 +1375,41 @@ mod tests {
         assert!(data.tasks.iter().all(|t| t.speed == 0));
         // Không còn gì thay đổi thì không yêu cầu vẽ lại.
         assert!(!data.tick_transfers(0.25, 1, false, &mut rng));
+    }
+
+    #[test]
+    fn link_content_is_an_ordinary_folder_kept_out_of_my_drive() {
+        let mut data = MockData::new();
+        let target =
+            MockData::parse_link("https://drive.google.com/drive/folders/1AbCdEfGh?usp=sharing")
+                .unwrap();
+        assert!(target.is_folder && !target.view_only);
+        let link = data.mount_link(&target);
+        assert!(!data.items_for_area(DriveArea::MyDrive, Some(link.root)).is_empty());
+        for area in [DriveArea::MyDrive, DriveArea::SharedWithMe, DriveArea::Storage] {
+            assert!(!ids(data.items_for_area(area, None)).contains(&(link.root + 3)));
+        }
+
+        // Mở lại cùng link: dùng lại nội dung, giữ thay đổi.
+        let made = data.create_drive_folder(Some(link.root), "Mới".into());
+        let again = data.mount_link(&target);
+        assert_eq!(again.root, link.root);
+        assert!(ids(data.items_for_area(DriveArea::MyDrive, Some(again.root))).contains(&made));
+    }
+
+    #[test]
+    fn viewer_links_give_no_write_access() {
+        let target = MockData::parse_link(
+            "https://drive.google.com/file/d/1AbCdEfGh/view?usp=sharing&role=viewer",
+        )
+        .unwrap();
+        assert!(target.view_only && !target.is_folder);
+        let mut data = MockData::new();
+        let link = data.mount_link(&target);
+        let items = data.items_for_area(DriveArea::MyDrive, Some(link.root));
+        assert_eq!(items.len(), 1);
+        assert!(!items[0].access.can_modify());
+        assert_eq!(MockData::parse_link("https://example.com/folders/1AbCdEfGh"), None);
     }
 
     #[test]

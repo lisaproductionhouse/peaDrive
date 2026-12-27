@@ -1,11 +1,13 @@
-//! Khung Google Drive: ô dán link (Chế độ Link), dòng đường dẫn, dải thông báo theo khu vực,
-//! thanh thao tác, thanh công cụ danh sách và danh sách (phần danh sách dùng chung nằm ở `file_list.rs`).
+//! Khung Google Drive: cụm chuyển nguồn (Drive của tôi / Link Drive), dòng đường dẫn, dải thông báo theo
+//! khu vực, thanh thao tác, thanh công cụ danh sách và danh sách (phần danh sách dùng chung nằm ở `file_list.rs`).
 
 use gpui_kit::component::{
     Disableable as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::Input,
+    spinner::Spinner,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::*;
@@ -42,9 +44,7 @@ impl PeaDriveApp {
             let active = self.active_pane == PaneKind::Drive;
             pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue, active));
         }
-        if self.link_mode {
-            pane = pane.child(self.link_bar(pal, cx));
-        }
+        pane = pane.child(self.source_bar(pal, cx));
         pane = pane.child(self.drive_path_bar(pal, &rows, cx));
         if let Some(notice) = self.drive_notice(pal) {
             pane = pane.child(notice);
@@ -64,53 +64,60 @@ impl PeaDriveApp {
             .into_any_element()
     }
 
-    /// Chế độ Link: ô dán link + nút Mở (hoặc Enter) + nút Thoát; lỗi hiện ngay dưới ô.
-    fn link_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// Đầu khung Drive: cụm chuyển nguồn "Drive của tôi | Link Drive". Ở Link Drive có thêm ô dán link,
+    /// nút mở (hoặc Enter) và lỗi ngay bên dưới.
+    fn source_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
-        let row = h_flex()
-            .h(px(42.))
+        let switch = h_flex()
+            .flex_none()
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(pal.border)
+            .bg(pal.muted.opacity(0.35))
+            .child(self.source_segment(pal, false, cx))
+            .child(self.source_segment(pal, true, cx));
+
+        // Khung hẹp (2 cột ở cửa sổ nhỏ nhất): ô dán link tự xuống dòng thay vì bị bóp còn vài ký tự.
+        let mut row = h_flex()
+            .min_h(px(44.))
             .w_full()
             .flex_none()
+            .flex_wrap()
             .px_3()
-            .gap_2()
+            .py(px(6.))
+            .gap_x_2()
+            .gap_y_1p5()
             .items_center()
             .overflow_hidden()
-            .child(icons::link_mode().small().text_color(pal.muted_fg))
-            .child(
-                div()
+            .child(switch);
+        if self.link_mode {
+            row = row.child(
+                h_flex()
                     .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.link_input).small().cleanable(true)),
-            )
-            .child(
-                Button::new("link-open")
-                    .primary()
-                    .small()
-                    .label(t(lang, Key::LinkOpen))
-                    .loading(self.link_loading)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_link(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("link-exit")
-                    .ghost()
-                    .small()
-                    .icon(IconName::Close)
-                    .tooltip(t(lang, Key::LinkExit))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.exit_link_mode(window, cx);
-                    })),
+                    .min_w(px(220.))
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.link_input)
+                                .small()
+                                .cleanable(true)
+                                .prefix(icons::link_mode().small()),
+                        ),
+                    )
+                    .child(self.link_open_button(pal, cx)),
             );
+        }
 
         v_flex()
             .w_full()
             .flex_none()
             .border_b_1()
             .border_color(pal.border)
-            .bg(pal.accent.opacity(0.25))
             .child(row)
-            .children(self.link_error.map(|key| {
+            .children(self.link_error.filter(|_| self.link_mode).map(|key| {
                 div()
                     .px_3()
                     .pb_2()
@@ -119,6 +126,78 @@ impl PeaDriveApp {
                     .child(t(lang, key))
             }))
             .into_any_element()
+    }
+
+    /// Một nửa của cụm chuyển nguồn; nửa đang chọn tô tím.
+    fn source_segment(&self, pal: Palette, link: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let lang = self.lang;
+        let (id, icon, label) = if link {
+            ("source-link", icons::link_mode(), t(lang, Key::LinkMode))
+        } else {
+            let my_drive = t(lang, DriveArea::MyDrive.label_key());
+            ("source-drive", icons::storage(), my_drive)
+        };
+        let mut segment = h_flex()
+            .id(id)
+            .h(px(24.))
+            .px_2p5()
+            .gap_1p5()
+            .flex_none()
+            .items_center()
+            .whitespace_nowrap()
+            .rounded(px(6.))
+            .text_sm()
+            .cursor_pointer()
+            .child(icon.small())
+            .child(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Chưa mở link nào thì đặt sẵn con trỏ vào ô dán link.
+                if link && this.link.is_none() {
+                    this.focus_link_input(window, cx);
+                } else {
+                    this.set_link_mode(link, window, cx);
+                }
+            }));
+        if link {
+            let tip = t(lang, Key::TipLinkMode);
+            segment = segment.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx));
+        }
+        if self.link_mode == link {
+            segment.bg(pal.violet).text_color(hsla(0., 0., 1., 1.))
+        } else {
+            let hover = pal.fg;
+            segment
+                .text_color(pal.muted_fg)
+                .hover(move |style| style.text_color(hover))
+        }
+    }
+
+    /// Nút mũi tên mở link trong ô dán; đang mở thì quay.
+    fn link_open_button(&self, pal: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tip = t(self.lang, Key::LinkOpen);
+        let white = hsla(0., 0., 1., 1.);
+        let content = if self.link_loading {
+            Spinner::new().small().color(white).into_any_element()
+        } else {
+            Icon::new(IconName::ArrowRight).small().into_any_element()
+        };
+        div()
+            .id("link-open")
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .bg(pal.violet)
+            .text_color(white)
+            .cursor_pointer()
+            .hover(|style| style.opacity(0.85))
+            .child(content)
+            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_link(window, cx);
+            }))
     }
 
     /// Dòng 1: nút Quay lại + breadcrumb bấm được + số mục / số mục đã chọn.
@@ -132,21 +211,17 @@ impl PeaDriveApp {
             items(lang, rows.len())
         };
 
-        // Gốc của breadcrumb: tên nội dung link, hoặc tên khu vực.
-        let root_label = match &self.link {
-            Some(link) => link.title.clone(),
+        let folder_name = |id: u32| -> String {
+            self.data
+                .drive_item(id)
+                .map(|i| i.name.clone())
+                .unwrap_or_default()
+        };
+        // Gốc của breadcrumb: tên gốc link, hoặc tên khu vực.
+        let root_label = match self.active_link() {
+            Some(link) => folder_name(link.root),
             None if self.link_mode => t(lang, Key::LinkMode).to_string(),
             None => t(lang, self.area.label_key()).to_string(),
-        };
-        let folder_name = |id: u32| -> String {
-            match &self.link {
-                Some(link) => link.item(id).map(|i| i.name.clone()).unwrap_or_default(),
-                None => self
-                    .data
-                    .drive_item(id)
-                    .map(|i| i.name.clone())
-                    .unwrap_or_default(),
-            }
         };
 
         // Mắt xích đầu = gốc; mắt xích cuối = vị trí hiện tại (không bấm được).
@@ -203,8 +278,11 @@ impl PeaDriveApp {
             .into_any_element()
     }
 
-    /// Dải thông báo theo ngữ cảnh: khóa của Chế độ Link, thời hạn của Thùng rác, dung lượng của Bộ nhớ.
+    /// Dải thông báo theo khu vực: thời hạn của Thùng rác, dung lượng của Bộ nhớ.
     fn drive_notice(&self, pal: Palette) -> Option<AnyElement> {
+        if self.link_mode {
+            return None;
+        }
         let lang = self.lang;
         let base = h_flex()
             .w_full()
@@ -218,15 +296,6 @@ impl PeaDriveApp {
             .border_color(pal.border)
             .text_xs();
 
-        if self.link_mode {
-            return Some(
-                base.bg(pal.warning.opacity(0.12))
-                    .text_color(pal.warning)
-                    .child(icons::lock().xsmall())
-                    .child(div().min_w_0().truncate().child(t(lang, Key::LinkBanner)))
-                    .into_any_element(),
-            );
-        }
         match self.area {
             DriveArea::Trash => Some(
                 base.bg(pal.muted.opacity(0.3))
@@ -273,8 +342,8 @@ impl PeaDriveApp {
         }
     }
 
-    /// Dòng 2: thao tác trên mục đã chọn. Mục chỉ-xem => sửa / xóa / chia sẻ bị làm mờ.
-    /// Chế độ Link chỉ còn Tải xuống; thùng rác chỉ còn Khôi phục / Xóa vĩnh viễn / Dọn sạch.
+    /// Dòng 2: thao tác trên mục đã chọn (link giống hệt Drive). Mục chỉ-xem => sửa / xóa / chia sẻ bị
+    /// làm mờ; thùng rác chỉ còn Khôi phục / Xóa vĩnh viễn / Dọn sạch.
     fn drive_action_bar(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let compact = self.layout.is_dual();
@@ -282,7 +351,7 @@ impl PeaDriveApp {
         let selected: Vec<&Row> = rows.iter().filter(|r| list.selected.contains(&r.id)).collect();
         let has_selection = !selected.is_empty();
         let can_modify = has_selection && selected.iter().all(|r| r.can_modify);
-        // Tạo / tải lên chỉ trong "Drive của tôi" và thư mục có quyền sửa.
+        // Tạo / tải lên: "Drive của tôi" hoặc link thư mục, ở thư mục có quyền sửa.
         let editable = self.drive_can_add();
 
         let bar = h_flex()
@@ -307,12 +376,7 @@ impl PeaDriveApp {
             this.action_download(window, cx);
         }));
 
-        // Chế độ Link: chỉ xem và tải xuống - ẩn hẳn các thao tác sửa / tải lên.
-        if self.link_mode {
-            return bar.child(download).into_any_element();
-        }
-
-        if self.area == DriveArea::Trash {
+        if self.in_trash() {
             let has_trash = self.data.has_trash();
             return bar
                 .child(

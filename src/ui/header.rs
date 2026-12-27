@@ -59,18 +59,6 @@ impl PeaDriveApp {
                 this.toggle_account_menu(cx);
             }));
 
-        // Chế độ Link: dán link chia sẻ để xem / tải nội dung; khóa mọi thao tác sửa.
-        let link_btn = Button::new("btn-link")
-            .ghost()
-            .small()
-            .icon(icons::link_mode())
-            .label(t(lang, Key::LinkMode))
-            .selected(self.link_mode)
-            .tooltip(t(lang, Key::TipLinkMode))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.toggle_link_mode(window, cx);
-            }));
-
         // Smart Upload: nút mở modal cấu hình + (khi đang theo dõi) chỉ báo số thư mục, bấm để xem / dừng.
         let smart_btn = Button::new("btn-smart")
             .ghost()
@@ -202,7 +190,6 @@ impl PeaDriveApp {
             .child(brand)
             .child(v_divider(pal))
             .child(account_btn)
-            .child(link_btn)
             .child(div().flex_1())
             .child(smart_btn)
             .children(smart_indicator)

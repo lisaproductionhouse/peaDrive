@@ -17,23 +17,8 @@ pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 // ── Ô tick ────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CheckState {
-    Off,
-    On,
-    /// Chọn một phần (hiện dấu trừ).
-    Partial,
-}
-
-impl From<bool> for CheckState {
-    fn from(on: bool) -> Self {
-        if on { CheckState::On } else { CheckState::Off }
-    }
-}
-
 /// Ô tick vẽ tay: nhẹ, đồng bộ theme.
-pub fn check_box(pal: Palette, state: CheckState) -> Div {
-    let on = state != CheckState::Off;
+pub fn check_box(pal: Palette, on: bool) -> Div {
     let mut boxed = div()
         .size(px(16.))
         .flex_none()
@@ -48,15 +33,10 @@ pub fn check_box(pal: Palette, state: CheckState) -> Div {
             pal.muted_fg.opacity(0.6)
         });
     if on {
-        let mark = if state == CheckState::Partial {
-            IconName::Minus
-        } else {
-            IconName::Check
-        };
         boxed = boxed
             .bg(pal.primary)
             .text_color(pal.primary_fg)
-            .child(Icon::new(mark).xsmall());
+            .child(Icon::new(IconName::Check).xsmall());
     }
     boxed
 }

@@ -1,6 +1,6 @@
 //! Phím tắt và lệnh menu chuột phải. Cả hai phát cùng các hành động (`keys.rs`); ở đây chỉ chuyển
-//! chúng tới đúng hàm `action_*` mà nút trên thanh công cụ vẫn gọi, nên điều kiện khóa (Chế độ Link,
-//! quyền, khu vực) chỉ nằm ở một chỗ.
+//! chúng tới đúng hàm `action_*` mà nút trên thanh công cụ vẫn gọi, nên điều kiện khóa (quyền, khu vực)
+//! chỉ nằm ở một chỗ.
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::PeaDriveApp;
 use super::select::Step;
 use crate::keys::*;
-use crate::state::{DriveArea, PaneKind};
+use crate::state::PaneKind;
 
 /// Gắn một hành động vào view gốc. Đang mở menu phủ hoặc hộp thoại thì bỏ qua lệnh.
 fn on<A: Action>(
@@ -39,7 +39,7 @@ impl PeaDriveApp {
             this.action_open_shortcuts(window, cx)
         });
         let root = on::<FocusSearch>(root, cx, |this, window, cx| this.focus_search(window, cx));
-        let root = on::<FocusLink>(root, cx, |this, window, cx| this.focus_link(window, cx));
+        let root = on::<FocusLink>(root, cx, |this, window, cx| this.focus_link_input(window, cx));
         let root = on::<ToggleQueue>(root, cx, |this, _, cx| this.toggle_queue(cx));
         let root =
             on::<ToggleColumns>(root, cx, |this, window, cx| this.toggle_columns(window, cx));
@@ -70,7 +70,7 @@ impl PeaDriveApp {
         let root = on::<DeleteSelected>(root, cx, |this, window, cx| {
             // Khung Máy tính không có thao tác xóa; trong thùng rác thì "xóa" là xóa vĩnh viễn.
             if this.active_pane == PaneKind::Drive {
-                if this.area == DriveArea::Trash {
+                if this.in_trash() {
                     this.action_delete_forever(window, cx)
                 } else {
                     this.action_trash(window, cx)
@@ -164,17 +164,6 @@ impl PeaDriveApp {
         }
         let input = self.pane_search(kind).clone();
         input.update(cx, |input, cx| input.focus(window, cx));
-    }
-
-    /// Ctrl/Cmd+L: vào Chế độ Link (nếu chưa) và đặt con trỏ vào ô dán link.
-    fn focus_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.link_mode {
-            self.toggle_link_mode(window, cx);
-        }
-        self.active_pane = PaneKind::Drive;
-        let input = self.link_input.clone();
-        input.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
     }
 
     fn switch_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {

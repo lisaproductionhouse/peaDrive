@@ -150,13 +150,11 @@ pub enum Key {
     ToastAccountRemoved,
     ErrInvalidEmail,
     ErrAccountExists,
-    // Chế độ Link
+    // Link Drive
     LinkMode,
     TipLinkMode,
     LinkPlaceholder,
     LinkOpen,
-    LinkExit,
-    LinkBanner,
     LinkEmptyHint,
     ErrInvalidLink,
     // Khu vực Drive
@@ -166,7 +164,8 @@ pub enum Key {
     ToastTrashEmptied,
     StorageNotice,
     // Kéo-thả
-    DropBlockedLink,
+    DropBlockedNoLink,
+    DropBlockedFileLink,
     DropBlockedArea,
     DropNeedFolder,
     UploadFolder,
@@ -235,6 +234,8 @@ pub enum Key {
     SelectAll,
     ShortcutsTitle,
     TipShortcuts,
+    TipBuyCoffee,
+    CoffeeHint,
     ScMove,
     ScBack,
     ScDismiss,
@@ -266,6 +267,7 @@ pub enum Key {
     ErrReadFile,
     ErrFileTooLarge,
     DropBlockedViewOnly,
+    ToastViewOnlyItem,
     ReadOnly,
     ReadOnlyNotice,
     NetTimeout,
@@ -503,12 +505,12 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "该账号已添加",
         ],
 
-        // ── Chế độ Link ──────────────────────────────────────────────
-        Key::LinkMode => ["Link", "Link", "链接"],
+        // ── Link Drive ───────────────────────────────────────────────
+        Key::LinkMode => ["Link Drive", "Link Drive", "分享链接"],
         Key::TipLinkMode => [
-            "View content from a shared Drive link",
-            "Xem nội dung từ link chia sẻ Google Drive",
-            "通过分享链接查看云端内容",
+            "Work with the content of a shared Drive link",
+            "Làm việc với nội dung của link chia sẻ Google Drive",
+            "处理 Google Drive 分享链接中的内容",
         ],
         Key::LinkPlaceholder => [
             "Paste a Google Drive share link…",
@@ -516,16 +518,10 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "粘贴 Google Drive 分享链接…",
         ],
         Key::LinkOpen => ["Open", "Mở", "打开"],
-        Key::LinkExit => ["Exit link mode", "Thoát chế độ Link", "退出链接模式"],
-        Key::LinkBanner => [
-            "Link mode: view and download only. Editing and uploading are locked.",
-            "Chế độ Link: chỉ xem và tải xuống. Đã khóa chỉnh sửa và tải lên.",
-            "链接模式：仅可查看和下载，已锁定编辑与上传。",
-        ],
         Key::LinkEmptyHint => [
-            "Paste a share link above to browse and download its content.",
-            "Dán link chia sẻ vào ô phía trên để xem và tải nội dung.",
-            "在上方粘贴分享链接即可浏览并下载其内容。",
+            "Paste a share link above to open its content.",
+            "Dán link chia sẻ vào ô phía trên để mở nội dung.",
+            "在上方粘贴分享链接即可打开其内容。",
         ],
         Key::ErrInvalidLink => [
             "This is not a valid Google Drive link",
@@ -548,10 +544,11 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "优先显示最大的文件",
         ],
         // ── Kéo-thả ──────────────────────────────────────────────────
-        Key::DropBlockedLink => [
-            "Link mode: uploads are locked",
-            "Chế độ Link: đã khóa tải lên",
-            "链接模式：已锁定上传",
+        Key::DropBlockedNoLink => ["Open a link first", "Hãy mở một link trước", "请先打开一个链接"],
+        Key::DropBlockedFileLink => [
+            "This link points to a single file",
+            "Link này chỉ trỏ tới một tệp, không thể tải lên",
+            "该链接指向单个文件，无法上传",
         ],
         Key::DropBlockedArea => [
             "Open “My Drive” to upload",
@@ -723,6 +720,12 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Phím tắt (F1)",
             "键盘快捷键 (F1)",
         ],
+        Key::TipBuyCoffee => ["Buy me a coffee", "Mời tác giả một ly cà phê", "请作者喝杯咖啡"],
+        Key::CoffeeHint => [
+            "Scan with your banking app to send a bank transfer.",
+            "Mở app ngân hàng và quét mã để chuyển khoản.",
+            "使用银行 App 扫码转账。",
+        ],
         Key::ScMove => [
             "Move the selection (with Shift: extend)",
             "Di chuyển vùng chọn (giữ Shift: mở rộng)",
@@ -802,6 +805,11 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "The list file is larger than 2 MB",
             "Tệp danh sách lớn hơn 2 MB",
             "列表文件超过 2 MB",
+        ],
+        Key::ToastViewOnlyItem => [
+            "You only have view access to this item",
+            "Bạn chỉ có quyền xem mục này",
+            "你对该项目只有查看权限",
         ],
         Key::DropBlockedViewOnly => [
             "You can only view this folder",

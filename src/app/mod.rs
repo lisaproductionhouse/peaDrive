@@ -6,7 +6,7 @@
 //! * `select.rs`   - chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo, bàn phím), sắp xếp, lọc.
 //! * `actions.rs`  - thao tác file trên dữ liệu giả lập (tạo, đổi tên, xóa, tải...).
 //! * `accounts.rs` - đa tài khoản: chuyển, thêm, gỡ.
-//! * `link.rs`     - Chế độ Link: dán link chia sẻ để xem / tải nội dung (khóa mọi thao tác sửa).
+//! * `link.rs`     - Link Drive: dán link chia sẻ rồi thao tác như Drive (khóa khi link không cho quyền).
 //! * `queue.rs`    - hàng đợi truyền tải: điều khiển chung, từng tác vụ, mô phỏng tiến trình, kết nối.
 //! * `smart.rs`    - Smart Upload: bật / dừng theo dõi thư mục.
 //! * `settings.rs` - Cài đặt hiệu năng, thư mục tải về mặc định, kiểm tra quyền ghi.
@@ -65,11 +65,14 @@ pub struct PeaDriveApp {
     pub(crate) account_menu_open: bool,
     /// Menu các thư mục Smart Upload đang theo dõi đang mở?
     pub(crate) smart_menu_open: bool,
-    // ── Chế độ Link ──
-    /// Đang ở Chế độ Link (hiện ô dán link, khóa thao tác sửa / tải lên).
+    // ── Link Drive ──
+    /// Khung Drive đang hiển thị Link Drive (thay vì "Drive của tôi").
     pub(crate) link_mode: bool,
-    /// Nội dung của link đã mở (None = chưa mở link nào). Luôn là None khi `link_mode == false`.
+    /// Link đã mở gần nhất; được giữ khi chuyển về "Drive của tôi" (xem `active_link`).
     pub(crate) link: Option<LinkSession>,
+    /// Bộ lọc "Chỉ mục tôi sở hữu" của riêng Link Drive (nội dung link đa phần của người khác nên không
+    /// dùng chung với Drive của tôi).
+    pub(crate) link_owned_only: bool,
     pub(crate) link_input: Entity<InputState>,
     /// Giữ đăng ký sự kiện (Enter trong ô dán link); thả ra là mất đăng ký.
     _link_sub: Subscription,
@@ -138,6 +141,7 @@ impl PeaDriveApp {
             smart_menu_open: false,
             link_mode: false,
             link: None,
+            link_owned_only: false,
             link_input,
             _link_sub: link_sub,
             link_serial: 0,
@@ -195,7 +199,7 @@ impl PeaDriveApp {
         input
     }
 
-    /// Ô dán link (Chế độ Link). Enter = mở link. Trả về cả đăng ký sự kiện để chủ sở hữu giữ lại.
+    /// Ô dán link (Link Drive). Enter = mở link. Trả về cả đăng ký sự kiện để chủ sở hữu giữ lại.
     fn make_link_input(
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -321,7 +325,13 @@ impl PeaDriveApp {
         self.pane_search(kind).read(cx).value().to_lowercase()
     }
 
-    /// Chuỗi id thư mục đang mở của khung Drive (khu vực phẳng => rỗng).
+    /// Thư mục Drive đang mở (`None` = gốc "Drive của tôi" / khu vực phẳng).
+    pub(crate) fn drive_folder(&self) -> Option<u32> {
+        let current = self.current_drive_path().last().copied();
+        current.or_else(|| self.active_link().map(|link| link.root))
+    }
+
+    /// Chuỗi id thư mục đang mở của khung Drive (khu vực phẳng => rỗng). Với link là phần bên dưới gốc link.
     pub(crate) fn current_drive_path(&self) -> &[u32] {
         if self.link_mode {
             return self.link.as_ref().map_or(&[], |link| link.path.as_slice());
@@ -360,7 +370,7 @@ impl PeaDriveApp {
             PaneKind::Drive => RowsKey {
                 revision,
                 source: self.area as usize,
-                folder: self.current_drive_path().last().copied(),
+                folder: self.drive_folder(),
                 mode: if self.link_mode {
                     self.link_serial + 1
                 } else {
@@ -385,18 +395,18 @@ impl PeaDriveApp {
     fn build_rows(&self, kind: PaneKind, query: &str) -> Vec<Row> {
         let mut rows: Vec<Row> = match kind {
             PaneKind::Drive => {
-                if self.link_mode {
-                    // Chưa có nội dung = đang chờ người dùng dán link (hoặc đang mở).
-                    self.link.as_ref().map_or_else(Vec::new, |link| {
-                        link.children(link.path.last().copied())
-                            .into_iter()
-                            .map(Row::from_link)
-                            .collect()
-                    })
+                if self.link_mode && self.link.is_none() {
+                    // Đang chờ người dùng dán link (hoặc đang mở).
+                    Vec::new()
                 } else {
-                    let folder = self.current_drive_path().last().copied();
+                    // Nội dung link là một thư mục trong cây Drive nên liệt kê y như "Drive của tôi".
+                    let area = if self.link_mode {
+                        DriveArea::MyDrive
+                    } else {
+                        self.area
+                    };
                     self.data
-                        .items_for_area(self.area, folder)
+                        .items_for_area(area, self.drive_folder())
                         .into_iter()
                         .map(Row::from_drive)
                         .collect()

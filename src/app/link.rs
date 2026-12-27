@@ -1,5 +1,6 @@
-//! Chế độ Link: dán link chia sẻ Google Drive để xem và tải nội dung của link đó.
-//! Khi bật, mọi thao tác sửa / tải lên đều bị khóa (thanh thao tác thu gọn, `action_*` từ chối).
+//! Link Drive: dán link chia sẻ Google Drive để làm việc với nội dung của link đó. Bật / tắt bằng cụm
+//! chuyển nguồn ở đầu khung Drive; link đã mở được giữ lại khi chuyển qua lại. Danh sách và mọi thao
+//! tác giống "Drive của tôi": chỉ bị khóa khi link không cho quyền.
 
 use std::time::Duration;
 
@@ -14,57 +15,74 @@ use crate::state::{Connection, PaneKind, SortSpec};
 const LINK_LATENCY: Duration = Duration::from_millis(600);
 
 impl PeaDriveApp {
-    /// Nút "Link" ở header: bật / tắt Chế độ Link.
-    pub(crate) fn toggle_link_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.link_mode {
-            self.exit_link_mode(window, cx);
-        } else {
+    /// Chuyển nguồn của khung Drive: "Drive của tôi" (`false`) hoặc Link Drive (`true`).
+    pub(crate) fn set_link_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.link_mode == on {
+            return;
+        }
+        if on {
             self.account_menu_open = false;
             self.smart_menu_open = false;
             self.link_mode = true;
-            self.set_link(None);
             self.drive_list.sort = SortSpec::default();
-            self.after_navigation(PaneKind::Drive, window, cx);
+        } else {
+            self.leave_link_mode(window, cx);
+            self.drive_list.sort = self.area.default_sort();
         }
-    }
-
-    /// Thoát hẳn Chế độ Link và quay về khu vực đang chọn của tài khoản.
-    pub(crate) fn exit_link_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_link_mode(window, cx);
-        self.drive_list.sort = self.area.default_sort();
         self.after_navigation(PaneKind::Drive, window, cx);
     }
 
-    /// Quên nội dung link và xóa ô dán link (chưa vẽ lại - người gọi tự lo).
+    /// Chuyển sang Link Drive và đặt con trỏ vào ô dán link.
+    pub(crate) fn focus_link_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_link_mode(true, window, cx);
+        self.active_pane = PaneKind::Drive;
+        let input = self.link_input.clone();
+        input.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Rời Link Drive nhưng giữ link đã mở để quay lại (chưa vẽ lại - người gọi tự lo).
     pub(crate) fn leave_link_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.link_mode = false;
+        self.release_focus(&self.link_input.clone(), window, cx);
+    }
+
+    /// Quên hẳn link (đổi tài khoản: quyền trên link phụ thuộc tài khoản đang dùng).
+    pub(crate) fn forget_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.link_mode = false;
         self.set_link(None);
         self.link_error = None;
+        self.link_owned_only = false;
         self.reset_link_input(window, cx);
     }
 
-    /// Mỗi lần đổi nội dung link đều tăng số lượt: danh sách được dựng lại, kết quả đến muộn bị bỏ.
+    /// Link đang hiển thị (`None` khi đang ở "Drive của tôi" hoặc chưa mở link nào).
+    pub(crate) fn active_link(&self) -> Option<&LinkSession> {
+        self.link.as_ref().filter(|_| self.link_mode)
+    }
+
+    /// Mỗi lần đổi link đều tăng số lượt: danh sách được dựng lại, kết quả đến muộn bị bỏ.
     fn set_link(&mut self, link: Option<LinkSession>) {
         self.link = link;
         self.link_serial += 1;
         self.link_loading = false;
     }
 
-    /// Mở link trong ô dán (nút "Mở" hoặc phím Enter). Lỗi hiện ngay dưới ô.
-    /// MOCK: `MockData::open_link` nhận dạng link rồi sinh nội dung giả. Bản thật gọi Drive API
-    /// bằng id lấy từ link (và báo lỗi quyền truy cập nếu bị từ chối).
+    /// Mở link trong ô dán (nút mũi tên hoặc phím Enter). Lỗi hiện ngay dưới ô.
+    /// MOCK: `MockData::mount_link` sinh nội dung giả. Bản thật gọi Drive API bằng id lấy từ link (và
+    /// báo lỗi quyền truy cập nếu bị từ chối).
     pub(crate) fn open_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.link_mode || self.link_loading {
             return;
         }
         let url = self.link_input.read(cx).value().trim().to_string();
-        let session = MockData::open_link(&url);
-        self.link_error = match &session {
+        let target = MockData::parse_link(&url);
+        self.link_error = match &target {
             None => Some(Key::ErrInvalidLink),
             Some(_) if self.connection != Connection::Ready => Some(Key::ErrOffline),
             Some(_) => None,
         };
-        let (Some(session), None) = (session, self.link_error) else {
+        let (Some(target), None) = (target, self.link_error) else {
             cx.notify();
             return;
         };
@@ -76,11 +94,21 @@ impl PeaDriveApp {
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(LINK_LATENCY).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                // Đã thoát Chế độ Link hoặc mở link khác trong lúc chờ: bỏ kết quả này.
-                if this.link_serial == serial {
-                    this.set_link(Some(session));
+                // Đã mở link khác hoặc đổi tài khoản trong lúc chờ: bỏ kết quả này.
+                if this.link_serial != serial {
+                    return;
+                }
+                let session = this.data.mount_link(&target);
+                this.set_link(Some(session));
+                this.link_owned_only = false;
+                // Đã chuyển về "Drive của tôi" trong lúc chờ: chỉ cất link, không đụng danh sách đang xem.
+                if this.link_mode {
+                    // Link đã mở: trả bàn phím về danh sách để phím tắt dùng được ngay.
+                    this.release_focus(&this.link_input.clone(), window, cx);
                     this.drive_list.sort = SortSpec::default();
                     this.after_navigation(PaneKind::Drive, window, cx);
+                } else {
+                    cx.notify();
                 }
             });
         })

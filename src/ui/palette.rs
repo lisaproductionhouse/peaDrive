@@ -29,6 +29,8 @@ pub struct Palette {
     pub magenta: Hsla,
     /// Cố định: chấm "thuộc sở hữu người khác".
     pub orange: Hsla,
+    /// Cố định: cụm chuyển nguồn "Drive của tôi / Link Drive".
+    pub violet: Hsla,
     /// Cố định: màu thương hiệu peaDrive (xanh đậu).
     pub brand: Hsla,
 }
@@ -57,6 +59,7 @@ impl Palette {
             yellow: theme.yellow,
             magenta: theme.magenta,
             orange: hsla(0.075, 0.95, 0.55, 1.0),
+            violet: hsla(0.70, 0.72, 0.62, 1.0),
             brand: hsla(0.36, 0.62, 0.42, 1.0),
         }
     }

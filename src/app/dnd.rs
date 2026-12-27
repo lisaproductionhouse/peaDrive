@@ -14,7 +14,7 @@ use super::{PeaDriveApp, picked_paths};
 use crate::data::Direction;
 use crate::i18n::{Key, items, queued_to, t};
 use crate::rows::Row;
-use crate::state::{DriveArea, PaneKind};
+use crate::state::PaneKind;
 use crate::ui::drag::DragPayload;
 
 /// Số mục tối đa duyệt khi tính dung lượng những gì được thả vào.
@@ -31,18 +31,8 @@ impl PeaDriveApp {
 
     /// Như trên, nhưng `dest` là dòng thư mục được thả lên (None = thư mục đang mở).
     pub(crate) fn drive_drop_block_reason_for(&self, dest: Option<u32>) -> Option<&'static str> {
-        let lang = self.lang;
-        if self.link_mode {
-            Some(t(lang, Key::DropBlockedLink))
-        } else if self.area != DriveArea::MyDrive {
-            Some(t(lang, Key::DropBlockedArea))
-        } else if !self
-            .drive_folder_writable(dest.or_else(|| self.current_drive_path().last().copied()))
-        {
-            Some(t(lang, Key::DropBlockedViewOnly))
-        } else {
-            None
-        }
+        self.drive_add_block(dest.or_else(|| self.drive_folder()))
+            .map(|key| t(self.lang, key))
     }
 
     /// Có cho bắt đầu kéo các dòng của khung này không? Chỉ ở chế độ 2 cột (có nơi để thả);
@@ -61,15 +51,13 @@ impl PeaDriveApp {
 
     /// Tên thư mục Drive nhận tệp: `folder` (thả lên một dòng thư mục) hoặc thư mục đang mở.
     pub(crate) fn drive_dest_name(&self, folder: Option<u32>) -> String {
-        let id = folder.or_else(|| self.current_drive_path().last().copied());
+        let id = folder.or_else(|| self.drive_folder());
         match id {
-            Some(id) => {
-                let name = match &self.link {
-                    Some(link) => link.item(id).map(|i| i.name.clone()),
-                    None => self.data.drive_item(id).map(|i| i.name.clone()),
-                };
-                name.unwrap_or_default()
-            }
+            Some(id) => self
+                .data
+                .drive_item(id)
+                .map(|i| i.name.clone())
+                .unwrap_or_default(),
             None => t(self.lang, self.area.label_key()).to_string(),
         }
     }
@@ -103,6 +91,7 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         if !self.drive_can_add() {
+            self.explain_add_block(window, cx);
             return;
         }
         let lang = self.lang;

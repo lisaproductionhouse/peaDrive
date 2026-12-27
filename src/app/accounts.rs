@@ -34,12 +34,14 @@ impl PeaDriveApp {
         cx.notify();
     }
 
-    /// Sau khi đổi tài khoản: về gốc "Drive của tôi", xóa vùng chọn / bộ lọc / tìm kiếm của khung Drive.
+    /// Sau khi đổi tài khoản: về gốc "Drive của tôi", quên link đã mở, xóa vùng chọn / bộ lọc / tìm kiếm
+    /// của khung Drive.
     fn reset_account_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.area = DriveArea::MyDrive;
         self.my_path.clear();
         self.shared_path.clear();
         self.owned_only = false;
+        self.forget_link(window, cx);
         self.drive_list = ListState::default();
         self.reset_search(PaneKind::Drive, window, cx);
         cx.notify();

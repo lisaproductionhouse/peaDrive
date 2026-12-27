@@ -15,6 +15,8 @@ biên dịch (cập nhật bằng `rustup update stable`). Trên Linux cần th�
 ## Cấu trúc
 
 ```
+assets/
+└── coffee_qr.svg    mã QR chuyển khoản hiện khi bấm ly cà phê (nhúng thẳng vào app)
 src/
 ├── main.rs          khởi tạo Application, assets, theme, mở cửa sổ
 ├── assets.rs        nguồn icon: bộ mặc định + đúng các icon Lucide app dùng
@@ -25,7 +27,7 @@ src/
 │   ├── select.rs    chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc
 │   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
 │   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
-│   ├── link.rs      Chế độ Link: dán link, mở (đang tải / lỗi), thoát
+│   ├── link.rs      Link Drive: dán link, mở (đang tải / lỗi), chuyển qua lại với "Drive của tôi"
 │   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
 │   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
 │   ├── settings.rs  Cài đặt hiệu năng, thư mục tải về (Đổi / Mở), kiểm tra quyền ghi
@@ -38,15 +40,15 @@ src/
 ├── format.rs        định dạng dung lượng / tốc độ / %
 ├── data/
 │   ├── models.rs    struct dữ liệu (DriveItem, TransferTask, Account, ...)
-│   └── mock.rs      MockData: cây thư mục Drive + máy tính, các thao tác ghi mock
+│   └── mock.rs      MockData: cây thư mục Drive + máy tính, nội dung link, các thao tác ghi mock
 └── ui/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
     ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
     ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
     ├── header.rs    thanh trên: thương hiệu, tài khoản, bố cục, ngôn ngữ, theme, hàng đợi, cài đặt
-    ├── nav.rs       cột trái: 5 khu vực Drive
+    ├── nav.rs       cột trái: 5 khu vực Drive, dung lượng tài khoản ở đáy
     ├── file_list.rs    danh sách ảo dùng chung 2 khung: tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
-    ├── drive_pane.rs   khung Google Drive (đường dẫn, thao tác)
+    ├── drive_pane.rs   khung Google Drive (cụm chuyển nguồn, ô dán link, đường dẫn, thao tác)
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
@@ -58,6 +60,7 @@ src/
     ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
+    ├── coffee.rs       hộp thoại mã QR chuyển khoản
     └── status_bar.rs   thanh trạng thái đáy
 ```
 
@@ -83,10 +86,22 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Mã QR chuyển khoản, Link Drive, đảo vùng chọn**
+- Bấm ly cà phê (ngay bên trái số phiên bản) để mở mã QR chuyển khoản. Ảnh là `assets/coffee_qr.svg`, nhúng vào app
+  lúc build: muốn đổi thì thay tệp đó (giữ tên) rồi build lại. QR trong tệp hiện tại là dạng **đảo màu** (ô sáng trên
+  nền tối), máy quét nào không thử đảo màu sẽ không đọc được, nên quét thử bằng app ngân hàng trước khi phát hành.
+- Ô đầu hàng ở cột `Tên` đổi thành nút **Đảo vùng chọn** (chưa chọn gì thì bấm là chọn tất cả). Bỏ nút cùng chức
+  năng trên thanh công cụ danh sách.
+- Dung lượng Google Drive chuyển từ thanh trạng thái lên đáy cột trái, ngay trên cụm tốc độ tải xuống / tải lên.
+- **Link Drive** là cụm chuyển "Drive của tôi | Link Drive" ở đầu khung Drive (thay nút "Link" trên header). Link đã
+  mở được giữ khi chuyển qua lại, đổi tài khoản thì quên. Trong link thao tác như Drive: tạo thư mục, tải lên, kéo-thả,
+  đổi tên, thùng rác, tải xuống, chia sẻ link. Chỉ khóa / báo lý do khi không có quyền (link chỉ xem; link tới một tệp
+  thì không tải lên hay tạo thư mục được). Bỏ dải thông báo "chỉ xem và tải xuống". Khung hẹp thì ô dán link xuống dòng.
+
 **Phần 8 - hoàn thiện, tối ưu**
 - **Phím tắt** (bảng ở trên) và **menu chuột phải** trên dòng / vùng trống của cả hai khung.
 - **Trạng thái rỗng, đang tải, lỗi**: lời nhắn riêng cho từng khu vực; lọc không ra kết quả có nút "Xóa bộ lọc";
-  Chế độ Link có nút dán từ bộ nhớ tạm, vòng xoay khi đang mở và báo lỗi ngay dưới ô dán; mất kết nối có nút "Thử lại",
+  Link Drive có nút dán từ bộ nhớ tạm, vòng xoay khi đang mở và báo lỗi ngay dưới ô dán; mất kết nối có nút "Thử lại",
   tác vụ chuyển sang "Chờ kết nối".
 - **Danh sách ảo** cho hai khung và hàng đợi: chỉ dựng các dòng đang thấy (dữ liệu giả lập có thư mục
   "Drone Library" 5.001 mục để thử). Danh sách dòng chỉ tính lại khi dữ liệu, bộ lọc hoặc cách sắp xếp đổi.
@@ -148,7 +163,7 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 **Phần 4 - kéo-thả**
 - Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
   Khi kéo ngang qua: lớp phủ viền + nền nhạt + dòng "Thả để tải lên “tên thư mục”"; nơi không nhận được
-  (Chế độ Link, khu vực không phải "Drive của tôi") thì đổi sang màu cảnh báo kèm lý do.
+  (khu vực không phải "Drive của tôi", link không cho quyền) thì đổi sang màu cảnh báo kèm lý do.
 - Chế độ 2 cột: kéo các mục đã chọn qua lại giữa khung Drive và khung Máy tính (Drive -> Máy tính = tải xuống,
   Máy tính -> Drive = tải lên). Hình xem trước đi theo con trỏ ("tên tệp" hoặc "N mục"); thả lên dòng thư mục
   hoặc lên cả khung. Mục trong thùng rác không kéo được.
@@ -161,16 +176,15 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 - Menu tài khoản (bấm chip ở header): chuyển nhanh, thêm tài khoản (đăng nhập giả lập, kiểm tra email / trùng),
   gỡ tài khoản (xác nhận; luôn giữ ít nhất một; gỡ tài khoản đang dùng thì tự chuyển sang tài khoản kề).
   Mỗi tài khoản có cây Drive riêng; đổi tài khoản đưa khung Drive về gốc, thanh dung lượng đổi theo.
-- Chế độ Link (nút "Link" ở header): ô dán link + nút Mở / Enter; xem được thư mục hoặc tệp của link, vào / ra
-  thư mục, tải xuống. Mọi thao tác sửa / tải lên bị ẩn hoặc khóa (kể cả nút "Tải lên Drive" ở khung Máy tính);
-  chọn một khu vực ở cột trái sẽ tự thoát chế độ này.
+- Chế độ Link: dán link rồi Enter để xem thư mục hoặc tệp của link (nay là Link Drive, xem mục trên cùng).
+  Chọn một khu vực ở cột trái sẽ quay về Drive.
 - Thùng rác: dải thông báo 30 ngày + nút "Dọn sạch thùng rác" (xác nhận). Bộ nhớ: dải dung lượng + "tệp lớn nhất trước".
 - Sửa `Dialog::footer`: nhận một phần tử (không phải closure như ví dụ cũ trong tài liệu), xem `dialogs.rs`.
 
 **Phần 2 - duyệt & thao tác file**
 - Cây thư mục thật trên mock cho cả Drive và Máy tính: nhấp đúp để vào, nút Back, breadcrumb bấm được
   (đường dẫn dài tự rút gọn), ở gốc ổ đĩa Back về danh sách ổ đĩa.
-- Chọn dòng: nhấp, Ctrl/Cmd (thêm/bớt), Shift (chọn dải), ô tick, ô tick tổng 3 trạng thái, đảo vùng chọn.
+- Chọn dòng: nhấp, Ctrl/Cmd (thêm/bớt), Shift (chọn dải), ô tick, đảo vùng chọn.
 - Sắp xếp bằng cách bấm tiêu đề cột (tên "tự nhiên", thư mục luôn đứng trước), lọc "Chỉ mục tôi sở hữu".
 - Hộp thoại (Dialog / AlertDialog / Notification của GPUI Kit): tạo thư mục, đổi tên (Enter = OK, trùng tên
   trên máy tính thì báo lỗi), chia sẻ link (sao chép vào clipboard), chuyển vào thùng rác, khôi phục,
@@ -191,7 +205,7 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 |---|---|---|
 | 1 | Cấu trúc dự án + khung giao diện chính + mock data | xong (đã build) |
 | 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
-| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Mode (dán URL, khóa thao tác sửa/tải lên) | xong (đã build) |
+| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Drive (dán URL, thao tác như Drive, chỉ khóa khi không có quyền) | xong (đã build) |
 | 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
 | 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong (đã build) |
 | 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | xong (đã build) |
@@ -202,7 +216,8 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 - Cây thư mục Drive / máy tính và tài khoản là dữ liệu giả. Thêm tài khoản coi như Google đã xác thực xong; link được
   nhận dạng bằng mẫu URL rồi sinh nội dung giả sau khoảng 600 ms (bản thật: OAuth qua trình duyệt, gọi Drive API
-  theo id trong link và báo lỗi quyền truy cập).
+  theo id trong link và báo lỗi quyền truy cập). Quyền trên link cũng giả: URL có `role=viewer` hoặc `role=reader`
+  là chỉ xem, còn lại được sửa; thao tác ghi trong link chỉ đổi dữ liệu giả.
 - Tải lên / tải xuống / thả tệp chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật).
   Hàng đợi chạy bằng bộ mô phỏng `MockData::tick_transfers`: bản thật nhận tiến độ từ bộ truyền tải, các hàm
   `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.

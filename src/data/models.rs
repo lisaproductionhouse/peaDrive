@@ -211,39 +211,28 @@ pub struct SmartConfig {
     pub kinds: Vec<String>,
 }
 
-/// Nội dung đang xem qua một link chia sẻ (Chế độ Link). Chỉ đọc.
-#[derive(Clone, Debug)]
-pub struct LinkSession {
-    /// Tên hiển thị của gốc (thư mục được chia sẻ hoặc tên tệp).
-    pub title: String,
-    pub items: Vec<DriveItem>,
-    /// Chuỗi id thư mục đang mở trong cây của link (rỗng = gốc).
-    pub path: Vec<u32>,
+/// Link Drive đã nhận dạng được, chưa tải nội dung.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LinkTarget {
+    /// Link tới một thư mục (không phải một tệp)?
+    pub is_folder: bool,
+    /// Mã thư mục / tệp trong link.
+    pub token: String,
+    /// MOCK: link có `role=viewer` là link chỉ xem. Bản thật đọc quyền từ Drive API
+    /// (`capabilities` của từng mục).
+    pub view_only: bool,
 }
 
-impl LinkSession {
-    pub fn children(&self, parent: Option<u32>) -> Vec<&DriveItem> {
-        self.items.iter().filter(|i| i.parent == parent).collect()
-    }
-
-    pub fn item(&self, id: u32) -> Option<&DriveItem> {
-        self.items.iter().find(|i| i.id == id)
-    }
-
-    /// Tổng dung lượng các tệp bên trong một thư mục của link (đệ quy).
-    pub fn folder_size(&self, id: u32) -> u64 {
-        let mut total = 0u64;
-        let mut stack = vec![id];
-        while let Some(current) = stack.pop() {
-            for item in self.items.iter().filter(|i| i.parent == Some(current)) {
-                match item.size {
-                    Some(size) => total += size,
-                    None => stack.push(item.id),
-                }
-            }
-        }
-        total
-    }
+/// Một link đã mở. Nội dung của link nằm ngay trong cây Drive, dưới thư mục `root`, nên tạo / đổi tên /
+/// thùng rác / tải dùng chung đường code với "Drive của tôi"; được làm gì do `access` của từng mục quyết định.
+#[derive(Clone, Debug)]
+pub struct LinkSession {
+    /// Thư mục gốc của link (thư mục ảo nếu link tới một tệp); tên của nó là gốc của breadcrumb.
+    pub root: u32,
+    /// Link tới một tệp thì không có chỗ để tạo / tải lên.
+    pub is_folder: bool,
+    /// Chuỗi id thư mục đang mở bên dưới `root` (rỗng = đang ở gốc).
+    pub path: Vec<u32>,
 }
 
 /// Số tác vụ theo từng trạng thái (cho dòng tóm tắt và việc bật / tắt nút điều khiển chung).

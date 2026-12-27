@@ -214,23 +214,6 @@ impl PeaDriveApp {
         }
     }
 
-    /// Ô tick ở tiêu đề: chọn tất cả dòng đang hiển thị; nếu đã chọn hết thì bỏ chọn hết.
-    pub(crate) fn toggle_select_all(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
-        let ids: Vec<u32> = self.rows(kind, cx).iter().map(|r| r.id).collect();
-        let list = self.pane_list_mut(kind);
-        let all = !ids.is_empty() && ids.iter().all(|id| list.selected.contains(id));
-        if all {
-            for id in &ids {
-                list.selected.remove(id);
-            }
-        } else {
-            for id in &ids {
-                list.selected.insert(*id);
-            }
-        }
-        cx.notify();
-    }
-
     /// Đảo vùng chọn trong số các dòng đang hiển thị.
     pub(crate) fn invert_selection(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
         let ids: Vec<u32> = self.rows(kind, cx).iter().map(|r| r.id).collect();
@@ -252,14 +235,23 @@ impl PeaDriveApp {
     }
 
     pub(crate) fn toggle_owned_only(&mut self, cx: &mut Context<Self>) {
-        self.owned_only = !self.owned_only;
+        let flag = if self.link_mode {
+            &mut self.link_owned_only
+        } else {
+            &mut self.owned_only
+        };
+        *flag = !*flag;
         cx.notify();
     }
 
     /// Bộ lọc "Chỉ mục tôi sở hữu" có đang tác dụng không? Không áp dụng cho "Được chia sẻ với tôi"
-    /// (nút bị khóa ở đó nên nếu lọc thì danh sách trống mà không tắt được) và nội dung link.
+    /// (nút bị khóa ở đó nên nếu lọc thì danh sách trống mà không tắt được). Link Drive nhớ riêng.
     pub(crate) fn owned_filter_active(&self) -> bool {
-        self.owned_only && !self.link_mode && self.area != DriveArea::SharedWithMe
+        if self.link_mode {
+            self.link_owned_only
+        } else {
+            self.owned_only && self.area != DriveArea::SharedWithMe
+        }
     }
 
     /// Nút "Xóa bộ lọc" ở màn hình không có kết quả.
@@ -271,7 +263,11 @@ impl PeaDriveApp {
     ) {
         self.reset_search(kind, window, cx);
         if kind == PaneKind::Drive {
-            self.owned_only = false;
+            if self.link_mode {
+                self.link_owned_only = false;
+            } else {
+                self.owned_only = false;
+            }
         }
         cx.notify();
     }

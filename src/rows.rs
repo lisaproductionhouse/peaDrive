@@ -40,16 +40,6 @@ impl Row {
         }
     }
 
-    /// Dòng của nội dung mở qua link. Việc khóa chỉnh sửa do Chế độ Link lo (thanh thao tác bị
-    /// thu gọn + các `action_*` từ chối), nên không gắn chấm cam / biểu tượng mắt cho từng dòng.
-    pub fn from_link(item: &DriveItem) -> Self {
-        Self {
-            other_owner: None,
-            can_modify: true,
-            ..Self::from_drive(item)
-        }
-    }
-
     /// `parent_writable`: thư mục chứa mục này có ghi được không (đổi tên cần quyền ghi ở đó).
     pub fn from_local(entry: &LocalEntry, parent_writable: bool) -> Self {
         Self {

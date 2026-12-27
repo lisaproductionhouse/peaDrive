@@ -48,6 +48,7 @@ lucide_icons! {
     smart => Zap,
     // Khác
     keyboard => Keyboard,
+    coffee => Coffee,
     offline => WifiOff,
     no_results => SearchX,
     select_all => ListChecks,

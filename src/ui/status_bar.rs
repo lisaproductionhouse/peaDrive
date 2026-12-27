@@ -1,4 +1,4 @@
-//! Thanh trạng thái đáy: tốc độ tổng, dung lượng Drive, phiên bản và chấm kết nối (luôn ở ngoài cùng bên phải).
+//! Thanh trạng thái đáy: tốc độ tổng, phiên bản và chấm kết nối (luôn ở ngoài cùng bên phải).
 //! Kèm dải "mất kết nối" hiện dưới header.
 
 use gpui_kit::component::{
@@ -11,12 +11,11 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::format::{app_version, format_size, format_speed};
+use crate::format::{app_version, format_speed};
 use crate::i18n::{Key, net_error, queue_summary, t, tf};
 use crate::state::{Connection, UpdateState};
 use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::progress_bar;
 
 impl PeaDriveApp {
     /// Mất kết nối: nói rõ chuyện gì đang xảy ra và cho thử lại.
@@ -70,26 +69,6 @@ impl PeaDriveApp {
         let lang = self.lang;
         let (down, up) = self.data.speeds();
         let active = self.data.active_task_count();
-
-        // Dung lượng Drive của tài khoản đang dùng, ví dụ `14,4 GB / 15,0 GB`.
-        let account = self.data.active_account();
-        let storage_text = format!(
-            "{} / {}",
-            format_size(account.quota_used, lang),
-            format_size(account.quota_total, lang)
-        );
-        let fraction = if account.quota_total == 0 {
-            0.0
-        } else {
-            account.quota_used as f32 / account.quota_total as f32
-        };
-        let quota_color = if fraction > 0.9 {
-            pal.danger
-        } else if fraction > 0.75 {
-            pal.warning
-        } else {
-            pal.primary
-        };
 
         let (dot_color, dot_tip) = match &self.connection {
             Connection::Ready => (pal.success, t(lang, Key::Ready).to_string()),
@@ -170,6 +149,15 @@ impl PeaDriveApp {
                 this.action_open_shortcuts(window, cx);
             }));
 
+        let coffee = Button::new("status-coffee")
+            .ghost()
+            .xsmall()
+            .icon(icons::coffee())
+            .tooltip(t(lang, Key::TipBuyCoffee))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_coffee(window, cx);
+            }));
+
         // Số phiên bản: bấm mở hộp thoại Giới thiệu; chấm xanh khi có bản mới.
         let mut version = h_flex()
             .id("status-version")
@@ -199,14 +187,8 @@ impl PeaDriveApp {
             .child(transfers)
             .children(scanning)
             .child(div().flex_1())
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().child(storage_text))
-                    .child(progress_bar(pal, fraction, quota_color).w(px(96.)).flex_none()),
-            )
             .child(shortcuts)
+            .child(coffee)
             .child(version)
             .child(dot)
             .into_any_element()

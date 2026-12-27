@@ -29,7 +29,7 @@ use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{
-    CheckState, ClickHandler, action_button, check_box, empty_view, file_badge,
+    ClickHandler, action_button, check_box, empty_view, file_badge,
 };
 
 impl PeaDriveApp {
@@ -47,7 +47,7 @@ impl PeaDriveApp {
 
     // ── Thanh công cụ danh sách ───────────────────────────────────────────
 
-    /// Ô tìm kiếm + (lọc "Chỉ mục tôi sở hữu") + đảo vùng chọn + chọn theo danh sách `.txt`.
+    /// Ô tìm kiếm + (lọc "Chỉ mục tôi sở hữu") + chọn theo danh sách `.txt`.
     pub(crate) fn list_tools_bar(
         &self,
         pal: Palette,
@@ -78,7 +78,7 @@ impl PeaDriveApp {
             )
             .child(div().flex_1());
 
-        if kind == PaneKind::Drive && !self.link_mode {
+        if kind == PaneKind::Drive {
             bar = bar.child(
                 action_button(
                     "tool-owned",
@@ -86,7 +86,7 @@ impl PeaDriveApp {
                     t(lang, Key::OwnedOnly),
                     compact,
                     // "Được chia sẻ với tôi" toàn là mục của người khác: lọc này vô nghĩa.
-                    self.area == DriveArea::SharedWithMe,
+                    !self.link_mode && self.area == DriveArea::SharedWithMe,
                 )
                 .selected(self.owned_filter_active())
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -96,18 +96,6 @@ impl PeaDriveApp {
         }
 
         bar.child(
-            action_button(
-                "tool-invert",
-                icons::invert(),
-                t(lang, Key::InvertSelection),
-                compact,
-                !has_rows,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.invert_selection(kind, cx);
-            })),
-        )
-        .child(
             action_button(
                 "tool-import",
                 icons::import_list(),
@@ -135,29 +123,16 @@ impl PeaDriveApp {
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(self.list_header(pal, kind, rows, cx))
+            .child(self.list_header(pal, kind, cx))
             .child(self.list_body(pal, kind, rows, cx))
             .into_any_element()
     }
 
-    /// Ô tick tổng (không / một phần / tất cả) + tiêu đề cột bấm để sắp xếp.
-    fn list_header(
-        &self,
-        pal: Palette,
-        kind: PaneKind,
-        rows: &[Row],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// Nút đảo vùng chọn (thẳng cột với ô tick của các dòng) + tiêu đề cột bấm để sắp xếp.
+    fn list_header(&self, pal: Palette, kind: PaneKind, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
-        let list = self.pane_list(kind);
-        let selected = rows.iter().filter(|r| list.selected.contains(&r.id)).count();
-        let state = if selected == 0 {
-            CheckState::Off
-        } else if selected == rows.len() {
-            CheckState::On
-        } else {
-            CheckState::Partial
-        };
+        let hover = pal.accent;
+        let invert_tip = t(lang, Key::InvertSelection);
 
         h_flex()
             .h(px(30.))
@@ -172,11 +147,20 @@ impl PeaDriveApp {
             .text_xs()
             .child(
                 div()
-                    .id("select-all")
+                    .id("invert-selection")
+                    .size(px(16.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
                     .cursor_pointer()
-                    .child(check_box(pal, state))
+                    .text_color(pal.fg)
+                    .hover(move |style| style.bg(hover))
+                    .child(icons::invert().small())
+                    .tooltip(move |window, cx| Tooltip::new(invert_tip).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_select_all(kind, cx);
+                        this.invert_selection(kind, cx);
                     })),
             )
             .child(
@@ -343,10 +327,16 @@ impl PeaDriveApp {
             .into_any_element();
         }
 
-        let (icon, title, hint) = if kind == PaneKind::Local || self.link_mode {
+        // Nội dung link hiện như một thư mục của "Drive của tôi".
+        let area = if self.link_mode {
+            DriveArea::MyDrive
+        } else {
+            self.area
+        };
+        let (icon, title, hint) = if kind == PaneKind::Local {
             (icons::my_drive(), Key::EmptyFolder, None)
         } else {
-            match self.area {
+            match area {
                 DriveArea::Trash => (
                     icons::trash(),
                     Key::EmptyTrashTitle,
@@ -398,12 +388,6 @@ impl PeaDriveApp {
             menu = add(menu, Key::Open, icons::open(), Box::new(keys::OpenSelected), true);
         }
         match kind {
-            PaneKind::Drive if self.link_mode => {
-                if !none {
-                    let action = Box::new(keys::DownloadSelected);
-                    menu = add(menu, Key::Download, icons::download(), action, true);
-                }
-            }
             PaneKind::Drive if self.in_trash() => {
                 if !none {
                     let restore = Box::new(keys::RestoreSelected);
@@ -535,10 +519,13 @@ impl PeaDriveApp {
         let checkbox = div()
             .id(("row-check", key))
             .cursor_pointer()
-            .child(check_box(pal, selected.into()))
+            .child(check_box(pal, selected))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    // Chặn lan truyền thì tiêu điểm không tự về danh sách: trả về tay, nếu không phím
+                    // tắt (F2, Delete...) vẫn đi vào ô tìm kiếm / ô dán link đang gõ dở.
+                    this.focus_handle.focus(window, cx);
                     this.toggle_row(kind, id, cx);
                     cx.stop_propagation();
                 }),
