@@ -51,9 +51,16 @@ impl PeaDriveApp {
     /// * khung Drive: hiện khi kéo tệp từ hệ điều hành HOẶC kéo mục từ khung Máy tính
     /// * khung Máy tính: chỉ hiện khi kéo mục từ khung Drive
     ///
-    /// Nơi không nhận được thì lớp phủ chuyển màu cảnh báo kèm lý do.
+    /// Nơi không nhận được thì lớp phủ chuyển màu cảnh báo kèm lý do. Riêng gốc "Được chia sẻ với tôi"
+    /// chỉ đặt lời nhắc ở đáy khung: danh sách không nhận tệp nhưng thư mục có quyền sửa trong đó thì có,
+    /// phủ kín sẽ che mất chính các thư mục đó.
     pub(crate) fn drop_overlay(&self, pal: Palette, kind: PaneKind) -> Stateful<Div> {
         let lang = self.lang;
+        let hint_only = kind == PaneKind::Drive
+            && matches!(
+                self.drive_add_block(self.drive_folder()),
+                Some(Key::DropBlockedSharedRoot)
+            );
         let (allowed, text): (bool, String) = match kind {
             PaneKind::Drive => match self.drive_drop_block_reason() {
                 Some(reason) => (false, reason.to_string()),
@@ -68,8 +75,10 @@ impl PeaDriveApp {
             }
         };
 
-        let tint = if allowed { pal.primary } else { pal.warning };
-        let icon = if !allowed {
+        // Lời nhắc ở gốc danh sách chia sẻ không phải cảnh báo.
+        let warn = !allowed && !hint_only;
+        let tint = if warn { pal.warning } else { pal.primary };
+        let icon = if warn {
             icons::lock()
         } else if kind == PaneKind::Drive {
             icons::upload()
@@ -89,22 +98,28 @@ impl PeaDriveApp {
             .shadow_lg()
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
-            .text_color(if allowed { pal.fg } else { pal.warning })
+            .text_color(if warn { pal.warning } else { pal.fg })
             .child(icon.small())
             .child(text);
 
-        let mut overlay = div()
+        let overlay = div()
             .id("drop-overlay")
             .absolute()
             .top_0()
             .left_0()
             .size_full()
             .flex()
-            .items_center()
-            .justify_center()
-            .bg(tint.opacity(0.12))
-            .border_2()
-            .border_color(tint)
+            .justify_center();
+        let overlay = if hint_only {
+            overlay.items_end().pb_4()
+        } else {
+            overlay
+                .items_center()
+                .bg(tint.opacity(0.12))
+                .border_2()
+                .border_color(tint)
+        };
+        let mut overlay = overlay
             .opacity(0.)
             .child(pill)
             .drag_over::<DragPayload>(move |style, payload, _, _| {

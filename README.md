@@ -60,7 +60,7 @@ src/
     ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
-    ├── coffee.rs       hộp thoại mã QR chuyển khoản
+    ├── coffee.rs       hộp thoại mã QR + thông tin chuyển khoản
     └── status_bar.rs   thanh trạng thái đáy
 ```
 
@@ -86,10 +86,18 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Thông tin chuyển khoản, tải lên trong "Được chia sẻ với tôi"**
+- Hộp mã QR có thêm ngân hàng, số tài khoản (nút sao chép, bỏ khoảng trắng) và người thụ hưởng. Ba giá trị này là
+  `BANK_NAME`, `ACCOUNT_NUMBER`, `BENEFICIARY` ở đầu `src/ui/coffee.rs`: đổi ảnh QR thì sửa cho khớp.
+- Ảnh QR có thể là SVG, PNG hoặc JPG: thay `assets/coffee_qr.svg` rồi build lại; tệp mới khác tên hay khác đuôi thì
+  sửa đường dẫn `QR_FILE` trong cùng tệp đó. Ảnh được co giữ tỉ lệ cho vừa hộp thoại.
+- Thư mục trong "Được chia sẻ với tôi" mà bạn có quyền sửa giờ tạo thư mục, tải lên và kéo-thả được. Thư mục chỉ xem
+  vẫn khóa kèm lý do. Gốc danh sách không phải một thư mục nên không nhận tệp (thả lên thư mục trong đó thì được).
+
 **Mã QR chuyển khoản, Link Drive, đảo vùng chọn**
 - Bấm ly cà phê (ngay bên trái số phiên bản) để mở mã QR chuyển khoản. Ảnh là `assets/coffee_qr.svg`, nhúng vào app
-  lúc build: muốn đổi thì thay tệp đó (giữ tên) rồi build lại. QR trong tệp hiện tại là dạng **đảo màu** (ô sáng trên
-  nền tối), máy quét nào không thử đảo màu sẽ không đọc được, nên quét thử bằng app ngân hàng trước khi phát hành.
+  lúc build. QR trong tệp hiện tại là dạng **đảo màu** (ô sáng trên nền tối), máy quét nào không thử đảo màu sẽ không
+  đọc được, nên quét thử bằng app ngân hàng trước khi phát hành.
 - Ô đầu hàng ở cột `Tên` đổi thành nút **Đảo vùng chọn** (chưa chọn gì thì bấm là chọn tất cả). Bỏ nút cùng chức
   năng trên thanh công cụ danh sách.
 - Dung lượng Google Drive chuyển từ thanh trạng thái lên đáy cột trái, ngay trên cụm tốc độ tải xuống / tải lên.
@@ -163,7 +171,7 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 **Phần 4 - kéo-thả**
 - Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
   Khi kéo ngang qua: lớp phủ viền + nền nhạt + dòng "Thả để tải lên “tên thư mục”"; nơi không nhận được
-  (khu vực không phải "Drive của tôi", link không cho quyền) thì đổi sang màu cảnh báo kèm lý do.
+  (thư mục chỉ xem, thùng rác, các danh sách phẳng, link không cho quyền) thì đổi sang màu cảnh báo kèm lý do.
 - Chế độ 2 cột: kéo các mục đã chọn qua lại giữa khung Drive và khung Máy tính (Drive -> Máy tính = tải xuống,
   Máy tính -> Drive = tải lên). Hình xem trước đi theo con trỏ ("tên tệp" hoặc "N mục"); thả lên dòng thư mục
   hoặc lên cả khung. Mục trong thùng rác không kéo được.

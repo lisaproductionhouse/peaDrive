@@ -49,7 +49,8 @@ impl PeaDriveApp {
     }
 
     /// Vì sao không thêm được mục (tạo thư mục / tải lên) vào thư mục Drive `folder`? `None` = thêm được.
-    /// Chỉ "Drive của tôi" và link tới thư mục là nơi thêm được, và phải có quyền sửa ở đó.
+    /// Thêm được ở "Drive của tôi", link tới thư mục và thư mục trong "Được chia sẻ với tôi", miễn là
+    /// có quyền sửa ở đó.
     pub(crate) fn drive_add_block(&self, folder: Option<u32>) -> Option<Key> {
         if self.link_mode {
             match &self.link {
@@ -57,8 +58,14 @@ impl PeaDriveApp {
                 Some(link) if !link.is_folder => return Some(Key::DropBlockedFileLink),
                 Some(_) => {}
             }
-        } else if self.area != DriveArea::MyDrive {
-            return Some(Key::DropBlockedArea);
+        } else {
+            match self.area {
+                DriveArea::MyDrive => {}
+                DriveArea::SharedWithMe if folder.is_some() => {}
+                // Gốc "Được chia sẻ với tôi" chỉ là danh sách, không phải thư mục chứa được tệp.
+                DriveArea::SharedWithMe => return Some(Key::DropBlockedSharedRoot),
+                _ => return Some(Key::DropBlockedArea),
+            }
         }
         (!self.drive_folder_writable(folder)).then_some(Key::DropBlockedViewOnly)
     }
@@ -68,10 +75,13 @@ impl PeaDriveApp {
         self.drive_add_block(self.drive_folder()).is_none()
     }
 
-    /// Phím tắt tạo / tải lên bị từ chối: báo lý do nếu là do link hoặc thư mục không cho quyền.
+    /// Phím tắt tạo / tải lên bị từ chối: báo lý do nếu là do quyền (link, thư mục được chia sẻ).
     pub(crate) fn explain_add_block(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(key @ (Key::DropBlockedViewOnly | Key::DropBlockedFileLink)) =
-            self.drive_add_block(self.drive_folder())
+        if let Some(
+            key @ (Key::DropBlockedViewOnly
+            | Key::DropBlockedFileLink
+            | Key::DropBlockedSharedRoot),
+        ) = self.drive_add_block(self.drive_folder())
         {
             window.push_notification(Notification::warning(t(self.lang, key)), cx);
         }

@@ -575,12 +575,14 @@ impl PeaDriveApp {
         // Dòng thư mục là nơi thả: mục kéo từ khung kia, và (khung Drive) tệp từ hệ điều hành.
         if row.is_folder() {
             let highlight = pal.primary.opacity(0.22);
+            // Thư mục Drive không nhận được thì không sáng lên (thả vào vẫn báo lý do).
+            let accepts = kind == PaneKind::Local || self.drive_add_block(Some(id)).is_none();
             line = line
                 .on_drop(cx.listener(move |this, payload: &DragPayload, window, cx| {
                     this.drop_internal(payload, kind, Some(id), window, cx);
                 }))
                 .drag_over::<DragPayload>(move |style, payload, _, _| {
-                    if payload.source != kind {
+                    if accepts && payload.source != kind {
                         style.bg(highlight)
                     } else {
                         style
@@ -591,7 +593,9 @@ impl PeaDriveApp {
                     .on_drop(cx.listener(move |this, external: &ExternalPaths, window, cx| {
                         this.drop_external_files(external.paths().to_vec(), Some(id), window, cx);
                     }))
-                    .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(highlight));
+                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                        if accepts { style.bg(highlight) } else { style }
+                    });
             }
         }
 
