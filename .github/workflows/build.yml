@@ -2,9 +2,10 @@ name: Rust Build
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "egui" ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "egui" ]
+  workflow_dispatch:
 
 jobs:
   build:
