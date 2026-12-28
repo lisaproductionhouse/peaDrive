@@ -1,33 +1,32 @@
-name: build
+name: Rust Build
 
 on:
   push:
-    branches: [main]
+    branches: [ "main", "master", "egui" ]
   pull_request:
+    branches: [ "main", "master", "egui" ]
   workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  build-gpui:
-    name: Build GPUI UI (Windows)
-    runs-on: windows-latest
+  build:
+    name: Build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest] # Bạn có thể thêm 'ubuntu-latest', 'macos-latest' vào đây nếu muốn build đa nền tảng
+
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+    - name: Checkout code
+      uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
+    - name: Build Project (Release)
+      run: cargo build --release
 
-      - name: Build release binary
-        run: cargo build --release
-
-      - name: Upload Windows EXE
-        uses: actions/upload-artifact@v4
-        with:
-          name: peadrive-gpui-windows
-          path: target/release/*.exe
+    - name: Upload Windows Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: PeaDrive-Windows
+        path: target/release/peaDrive.exe
