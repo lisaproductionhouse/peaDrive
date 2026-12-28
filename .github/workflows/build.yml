@@ -1,21 +1,57 @@
-name: build-windows-exe
+name: Rust Build
+
 on:
   push:
-    branches: [main, ver2]
+    branches: ["main", "master", "egui", "gpui", "ver2"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main", "master", "egui", "gpui", "ver2"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build-exe:
-    runs-on: windows-latest
+  build:
+    name: Build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest]
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build release exe
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Ghi .env.public từ GitHub Secrets
+        shell: bash
+        env:
+          PUBLIC_ID: ${{ secrets.PEADRIVE_CLIENT_ID }}
+          PUBLIC_SECRET: ${{ secrets.PEADRIVE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$PUBLIC_ID" ] || [ -z "$PUBLIC_SECRET" ]; then
+            echo "::error::Thiếu secret PEADRIVE_CLIENT_ID hoặc PEADRIVE_CLIENT_SECRET"
+            exit 1
+          fi
+          echo "::add-mask::$PUBLIC_SECRET"
+          umask 077
+          printf 'PEADRIVE_CLIENT_ID=%s\nPEADRIVE_CLIENT_SECRET=%s\n' "$PUBLIC_ID" "$PUBLIC_SECRET" > ".env.public"
+
+      - name: Build Project (Release)
         run: cargo build --release
-      - name: Upload exe artifact
+
+      - name: Upload Windows Executable
         uses: actions/upload-artifact@v4
         with:
-          name: peaDrive-windows-exe
-          path: target/release/*.exe
+          name: PeaDrive-Windows
+          path: target/release/peaDrive.exe
           if-no-files-found: error
