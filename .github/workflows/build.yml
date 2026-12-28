@@ -53,5 +53,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PeaDrive-Windows
-          path: target/release/peaDrive.exe
+          path: target/release/*.exe
           if-no-files-found: error
