@@ -1,232 +1,247 @@
-# GDrive Copier
+# peaDrive — UI shell (GPUI Kit 0.13, dữ liệu giả lập)
 
-Ứng dụng Desktop (Rust + egui) để **sao chép trực tiếp file/thư mục từ một
-thư mục Google Drive đã chia sẻ công khai** (Public / "Anyone with the
-link") ra ổ đĩa — không nén ZIP, không bắt người dùng đăng nhập hay OAuth.
-
-Có thêm tính năng **đổi tên / chuyển vào Thùng rác** cho thư mục đã chia sẻ
-quyền chỉnh sửa — phần này (và CHỈ phần này) cần đăng nhập Google 1 lần,
-xem mục 2 bên dưới.
-
-## Vì sao cần "API key" nếu đã nói là không cần đăng nhập?
-
-Hai khái niệm này khác nhau:
-
-- **OAuth / đăng nhập** = người dùng phải nhập tài khoản Google, cấp quyền
-  truy cập Drive *của họ*. App này **không làm điều đó**.
-- **API key** = một chuỗi tĩnh, miễn phí, do **bạn** (người build app) tự
-  tạo **một lần** trên Google Cloud Console, dùng để app được phép gọi Google
-  Drive API v3 ở chế độ chỉ-đọc dữ liệu **công khai**. Người dùng cuối
-  (người dán link vào app để tải) không cần biết gì về API key, không cần
-  đăng nhập bất cứ tài khoản nào.
-
-Google API v3 có endpoint cũ dạng "duyệt web rồi bóc HTML" không cần key,
-nhưng nó chỉ trả về tối đa ~50 mục/thư mục — không đủ cho thư mục cả nghìn
-ảnh/video. Dùng API chính thức với key mới đọc được **toàn bộ** thư mục dù
-lớn tới đâu (tự động phân trang).
-
-## 1. Lấy Google API key (làm 1 lần, ~2 phút)
-
-1. Vào [Google Cloud Console](https://console.cloud.google.com/).
-2. Tạo project mới (hoặc chọn project có sẵn) ở góc trên bên trái.
-3. Vào **APIs & Services → Library**, tìm **Google Drive API**, bấm **Enable**.
-4. Vào **APIs & Services → Credentials → Create Credentials → API key**.
-5. (Khuyến nghị) Bấm vào key vừa tạo → **Restrict key** → mục "API
-   restrictions" chọn **Restrict key** → tick **Google Drive API** → Save.
-   Việc này giới hạn key chỉ dùng được cho Drive API, an toàn hơn nếu lỡ lộ.
-6. Copy chuỗi API key (dạng `AIzaSy...`).
-
-Google Drive API có hạn mức miễn phí rất rộng rãi cho việc đọc dữ liệu
-public (đủ dùng thoải mái cho cá nhân/nhóm nhỏ); nếu dùng ở quy mô lớn hơn,
-xem thêm hạn mức tại trang **APIs & Services → Quotas** trong Console.
-
-## 2. (Tùy chọn) Lấy OAuth Client ID — nếu muốn đổi tên/xóa file
-
-Chỉ cần bước này nếu muốn dùng tính năng **đổi tên** hoặc **chuyển vào
-Thùng rác**. Nếu chỉ cần tải file, bỏ qua mục này.
-
-1. Trong **cùng project** đã tạo ở Bước 1, vào **APIs & Services →
-   OAuth consent screen**:
-   - User Type: chọn **External** (trừ khi bạn dùng Google Workspace).
-   - Điền tên app, email liên hệ bất kỳ → Save.
-   - Mục **Test users**: bấm **Add users**, thêm đúng địa chỉ Gmail bạn sẽ
-     dùng để đăng nhập trong app. **Bắt buộc** — thiếu bước này Google sẽ
-     từ chối đăng nhập.
-2. Vào **APIs & Services → Credentials → Create Credentials → OAuth
-   client ID**.
-   - Application type: **Desktop app**.
-   - Đặt tên tùy ý → Create.
-3. Copy **Client ID** (dạng `...apps.googleusercontent.com`) và **Client
-   Secret** hiện ra.
-4. Mở app → mục Cài đặt → dán cả 2 giá trị vào ô **OAuth Client ID** /
-   **OAuth Client Secret** → bấm **Đăng nhập Google**. Trình duyệt sẽ mở ra;
-   vì app chưa qua kiểm duyệt của Google (chỉ dùng cá nhân) nên sẽ thấy cảnh
-   báo "App chưa được xác minh" — bấm **Advanced/Nâng cao → Đi tới [tên
-   app] (không an toàn)** để tiếp tục. Đây là cảnh báo bình thường với app
-   tự build cho mục đích cá nhân, không phải lỗi.
-
-**Lưu ý quan trọng:** vì project ở trạng thái "Testing" (chưa gửi Google
-duyệt) và quyền xin là quyền rộng (toàn bộ Drive), Google chỉ cấp phiên đăng
-nhập sống **7 ngày** — sau đó phải bấm **Đăng nhập Google** lại (không mất
-gì, chỉ là thao tác lại vài giây). Đây là giới hạn từ phía Google, không
-phải lỗi của app.
-
-## 3. Cài Rust (nếu máy chưa có)
-
-Cài qua [rustup.rs](https://rustup.rs) (Windows/macOS/Linux đều hỗ trợ).
-Sau khi cài xong, kiểm tra:
+Giao diện desktop cho trình quản lý / tải lên-xuống Google Drive. Hiện chỉ có UI + mock data.
 
 ```bash
-cargo --version
+cargo run                       # chạy thử giao diện
+cargo test                      # bài kiểm tra
+cargo clippy --all-targets      # soát lỗi
 ```
 
-## 4. Build & chạy
+Yêu cầu: **Rust 1.100 trở lên** (edition 2024). `gpui-pre` dùng vài API chỉ ổn định từ bản này, cũ hơn sẽ báo lỗi
+biên dịch (cập nhật bằng `rustup update stable`). Trên Linux cần thêm gói phát triển của `libxkbcommon` và
+`libxkbcommon-x11`. Lần build đầu tải và biên dịch GPUI nên khá lâu.
 
-```bash
-cd gdrive-copier
-cargo build --release
-./target/release/gdrive-copier        # Linux/macOS
-# hoặc: .\target\release\gdrive-copier.exe   (Windows)
-```
-
-Lần chạy đầu tiên, app sẽ hiện màn hình yêu cầu dán API key (đã lấy ở Bước
-1) → bấm **Lưu**. Từ lần sau app tự nhớ, không cần nhập lại (lưu ở thư mục
-config chuẩn của hệ điều hành, xem `src/config.rs`).
-
-## 5. Cách dùng — tải file
-
-1. Dán link thư mục Drive (dạng `https://drive.google.com/drive/folders/...`,
-   phải là thư mục đã chia sẻ **"Anyone with the link"**) → bấm **Mở**.
-2. Nhấp đúp vào tên 1 thư mục để đi vào bên trong; dùng breadcrumb ở trên để
-   quay lại thư mục cha.
-3. Chọn file/thư mục muốn tải bằng ô tick ở đầu mỗi dòng:
-   - Giữ **Shift** khi tick để chọn nhanh cả một khoảng (giống Explorer).
-   - Ô **Chọn tất cả** ở đầu danh sách để chọn/bỏ chọn toàn bộ.
-   - Nút **Tải N mục đã chọn (~X GB)** hiện ra khi có mục được chọn, cho biết
-     tổng dung lượng ước tính (thư mục nào chưa bấm "xem dung lượng" thì sẽ
-     được ghi chú riêng, không tính nhầm là 0).
-   - Vẫn có thể bấm nút **Tải** ngay trên từng dòng để tải riêng lẻ, không
-     cần tick chọn trước.
-4. Với thư mục con, có thể bấm liên kết **"xem dung lượng"** để biết trước số
-   file + tổng dung lượng của cả thư mục đó (chỉ tính khi bấm, không tự động,
-   để không làm chậm việc duyệt các thư mục lớn).
-5. Lần đầu bấm **Tải**, app sẽ tự mở hộp thoại chọn thư mục lưu (chưa cần
-   chọn trước) — chọn xong sẽ tự động tải luôn, không cần bấm Tải lại lần 2.
-   Các lần sau tái sử dụng đúng thư mục đó; có thể đổi qua nút **Chọn thư
-   mục...** bất kỳ lúc nào.
-6. Mục **"Nếu trùng tên file"** cho chọn cách xử lý khi file đích đã có sẵn
-   trên ổ đĩa: **Bỏ qua** (mặc định, giữ file cũ — phù hợp khi chạy lại 1 job
-   bị dừng giữa chừng), **Ghi đè**, hoặc **Đổi tên file mới** (`_v1`, `_v2`...
-   giữ cả 2 bản).
-7. Trong lúc tải: thanh tiến độ hiện số file đã xong, tổng dung lượng, **tốc
-   độ tải hiện tại**, và **thời gian còn lại ước tính**. Có thể bấm **Hủy**
-   giữa chừng; job có thể chạy lại sau đó mà không tải lại các file đã xong
-   (tùy theo lựa chọn ở mục 6).
-8. **Tải theo danh sách tên** (không cần đăng nhập Google): mở mục **"Tải /
-   xóa hàng loạt theo danh sách tên"** bên dưới danh sách file → dán tên các
-   file (hoặc thư mục) cần tải, hoặc **kéo thả 1 file `.txt`** chứa danh sách
-   vào cửa sổ app (tự nối vào ô nhập) → bấm **Tìm & xem trước** → app liệt kê
-   các mục khớp (kèm dung lượng) và riêng các tên **không khớp** để bạn kiểm
-   tra lại → bấm **⬇ Tải N mục**. Thư mục lưu, chính sách trùng tên, tiến độ
-   và nút Hủy dùng y như các cách tải ở trên. Định dạng danh sách (dấu phân
-   cách, tên có khoảng trắng...) xem ở Mục 6 — dùng chung với xóa hàng loạt.
-   - Tên phải khớp **CHÍNH XÁC** (phân biệt hoa/thường) với tên đang hiển
-     thị trong app; file Google Docs/Sheets/Slides hiển thị không có đuôi
-     (`.docx`/`.xlsx`/`.pptx`) nên trong danh sách cũng không ghi đuôi.
-   - Chỉ khớp với các mục nằm **trực tiếp trong thư mục đang mở**, không tìm
-     đệ quy vào thư mục con. Danh sách đã nhập được giữ nguyên khi chuyển
-     thư mục, nên nếu các file nằm rải rác nhiều nơi: mở lần lượt từng thư
-     mục rồi bấm **Tìm & xem trước** + **Tải** lại.
-   - Nếu 1 tên trùng với tên 1 **thư mục**, cả thư mục đó (đệ quy) sẽ được
-     tải. Nếu Drive có nhiều file cùng tên trong thư mục, tất cả đều được tải
-     (tên trùng trên ổ đĩa tự thêm `(2)`, `(3)`...).
-
-## 6. Cách dùng — đổi tên / xóa file (cần đăng nhập, xem Mục 2)
-
-Chỉ hiện các nút này SAU KHI đã đăng nhập Google thành công.
-
-- **Đổi tên**: bấm ✎ trên dòng file/thư mục muốn đổi → gõ tên mới → Enter
-  hoặc bấm ✓ để xác nhận, ✕ để hủy.
-- **Xóa 1 file**: bấm 🗑 trên dòng đó — app tự kiểm tra trước xem tài khoản
-  đang đăng nhập có phải **chủ sở hữu** file đó không (Google chỉ cho phép
-  CHỦ SỞ HỮU chuyển thẳng vào Thùng rác, quyền "Người chỉnh sửa" qua link
-  KHÔNG đủ — xem mục Giới hạn bên dưới), rồi hiện đúng banner xác nhận:
-  - Là chủ sở hữu → banner quen thuộc "Chuyển vào Thùng rác?" → bấm **Xóa**.
-    App **không xóa vĩnh viễn** — chỉ chuyển vào Thùng rác của Drive, có thể
-    khôi phục lại trong 30 ngày nếu lỡ tay.
-  - KHÔNG phải chủ sở hữu → banner hiện rõ **tên/email chủ sở hữu thật sự**
-    kèm lựa chọn **Đồng ý, chuyển đi**: file sẽ được **CHUYỂN** (không xóa)
-    sang 1 thư mục con tên `_Đã đánh dấu xóa (chờ chủ sở hữu xóa hẳn)` ngay
-    trong thư mục hiện tại, để chủ sở hữu tự ghé qua dọn/xóa hẳn sau — đây
-    là cách duy nhất "dọn" được file khi mình không phải chủ sở hữu, vì
-    Google không cho phép chuyển thẳng vào Thùng rác trong trường hợp này.
-- **Xóa hàng loạt theo danh sách tên**: mở mục "Tải / xóa hàng loạt theo
-  danh sách tên" (cùng ô nhập với tải theo danh sách ở Mục 5, nút xóa chỉ hiện
-  khi đã đăng nhập) → dán/nhập tên các file cần xóa, hoặc **kéo
-  thả 1 file `.txt`** chứa danh sách vào cửa sổ app (tự đọc và nối vào ô
-  nhập, không xóa nội dung đã gõ sẵn) → bấm **Tìm & xem trước** → kiểm tra
-  danh sách khớp được liệt kê ra → bấm **Chuyển N file vào Thùng rác** → app
-  kiểm tra chủ sở hữu từng file rồi hiện bảng tổng hợp ("X file bạn sở hữu
-  sẽ xóa thẳng, Y file không phải sẽ chuyển sang thư mục riêng, chủ sở hữu:
-  ...") → bấm **Đồng ý, tiếp tục** để thực hiện thật.
-  - Định dạng danh sách linh hoạt: mỗi tên 1 dòng, hoặc cách nhau bằng dấu
-    phẩy (`,`), chấm phẩy (`;`), tab, hoặc khoảng trắng — trộn lẫn nhiều
-    kiểu trong cùng danh sách cũng được (ví dụ `a.jpg, b.mp4\nc.png; d.pdf`).
-    Tên file CHỨA khoảng trắng (ví dụ `ảnh cưới.jpg`) vẫn được nhận đúng
-    miễn là nó không bị cách bằng khoảng trắng với 1 tên khác trên cùng
-    dòng — an toàn nhất là mỗi tên như vậy tự xuống dòng riêng.
-  - Phải khớp CHÍNH XÁC tên đang hiển thị trong thư mục đang xem (đã tự
-    bỏ khoảng trắng dư ở đầu/cuối mỗi tên).
-- Đổi tên/xóa chỉ áp dụng cho các mục trong **thư mục đang mở**, không đệ quy
-  vào thư mục con.
-
-## Giới hạn cần biết
-
-- Chỉ đọc được nội dung đã chia sẻ **công khai**. Thư mục riêng tư sẽ báo lỗi
-  quyền truy cập (403) — đây là hành vi đúng, không phải bug.
-- File Google Docs/Sheets/Slides không có "byte gốc" để tải thẳng, app tự
-  xuất (export) sang `.docx` / `.xlsx` / `.pptx` (hoặc `.pdf` cho các loại
-  Google-app khác như Forms, Apps Script...).
-- Google có thể thay đổi chính sách/hạn mức API theo thời gian; nếu gặp lỗi
-  "quota" thường xuyên, kiểm tra mục Quotas trong Cloud Console.
-- **Tải file lớn (video vài trăm MB — vài GB) đôi khi bị ngắt giữa chừng**
-  (lỗi kiểu "mất kết nối khi đang tải" hoặc HTTP 403) — đây là giới hạn băng
-  thông/egress phía Google khi tải nhiều dữ liệu lớn liên tục qua API, không
-  phải lỗi của app. App tự động thử lại tối đa 6 lần, mỗi lần **tải tiếp từ
-  đúng chỗ đã dừng** (không tải lại từ đầu) qua HTTP Range — kể cả khi bạn
-  tắt app và mở lại sau đó. Nếu vẫn thất bại sau 6 lần (ví dụ Google giới hạn
-  theo giờ), cứ đợi một lúc rồi bấm **Tải** lại — các file đã tải xong sẽ tự
-  động được bỏ qua (theo chính sách "Bỏ qua" ở mục 6), chỉ những file chưa
-  xong mới được tải tiếp.
-- **Chỉ CHỦ SỞ HỮU mới chuyển thẳng file vào Thùng rác được** — đây là quy
-  định cứng của Google (developers.google.com/workspace/drive/api/guides/delete),
-  áp dụng cho MỌI ứng dụng kể cả giao diện Google Drive gốc: quyền "Người
-  chỉnh sửa" (kể cả qua "Bất kỳ ai có đường liên kết") cho phép sửa nội
-  dung, đổi tên... nhưng KHÔNG đủ để xóa nếu không phải chủ sở hữu. App tự
-  phát hiện trường hợp này và đề xuất phương án thay thế: chuyển file sang
-  thư mục `_Đã đánh dấu xóa (chờ chủ sở hữu xóa hẳn)` để chủ sở hữu tự dọn
-  (xem Mục 6) — **đổi tên thì không bị giới hạn này**, quyền Editor bình
-  thường vẫn đổi tên được.
-- **Đổi tên/xóa cần quyền Editor** trở lên trên file/thư mục đó (chủ sở hữu
-  chia sẻ ở chế độ "Người chỉnh sửa", không phải "Người xem"). Nếu thiếu
-  quyền, Google trả lỗi 403 — không phải lỗi của app.
-- Phiên đăng nhập Google chỉ sống **7 ngày** (giới hạn của Google cho app ở
-  trạng thái "Testing", xem Mục 2) — hết hạn thì đăng nhập lại là dùng được
-  ngay, không mất cấu hình gì khác.
-
-## Cấu trúc mã nguồn
+## Cấu trúc
 
 ```
-src/
-  main.rs       Điểm khởi động, cấu hình cửa sổ eframe
-  app.rs        Toàn bộ giao diện egui + điều phối trạng thái
-  drive_api.rs  Client Drive API v3: đọc bằng API key (list/get/download/
-                export) + ghi bằng OAuth (đổi tên/chuyển vào Thùng rác)
-  downloader.rs Quét đệ quy thư mục + tải song song có giới hạn luồng
-  config.rs     Lưu/đọc API key, token OAuth, cấu hình vào thư mục config HĐH
-  oauth.rs      Đăng nhập Google (OAuth 2.0 + PKCE, RFC 8252) cho Desktop app
 assets/
-  NotoSans-Regular.ttf   Font nhúng sẵn để hiển thị đúng dấu tiếng Việt
-                         (egui không có sẵn font hỗ trợ tiếng Việt).
-  NotoSans-LICENSE.txt   Giấy phép SIL OFL 1.1 của font trên.
+└── coffee_qr.svg    mã QR chuyển khoản hiện khi bấm ly cà phê (nhúng thẳng vào app)
+src/
+├── main.rs          khởi tạo Application, assets, theme, mở cửa sổ
+├── assets.rs        nguồn icon: bộ mặc định + đúng các icon Lucide app dùng
+├── app/
+│   ├── mod.rs       PeaDriveApp: state UI, dữ liệu hiển thị (rows, có lưu lại), render gốc
+│   ├── commands.rs  nối phím tắt / menu chuột phải với thao tác
+│   ├── nav.rs       vào / ra thư mục, breadcrumb, đổi khu vực, đổi ổ đĩa
+│   ├── select.rs    chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc
+│   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
+│   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
+│   ├── link.rs      Link Drive: dán link, mở (đang tải / lỗi), chuyển qua lại với "Drive của tôi"
+│   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
+│   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
+│   ├── settings.rs  Cài đặt hiệu năng, thư mục tải về (Đổi / Mở), kiểm tra quyền ghi
+│   ├── update.rs    cập nhật phiên bản: banner, màn hình khóa khi bắt buộc cập nhật
+│   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
+├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
+├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
+├── i18n.rs          EN / VI / ZH  (thêm chuỗi: Key + một dòng trong t())
+├── keys.rs          bảng phím tắt + danh sách hiện trong hộp thoại F1
+├── format.rs        định dạng dung lượng / tốc độ / %
+├── data/
+│   ├── models.rs    struct dữ liệu (DriveItem, TransferTask, Account, ...)
+│   └── mock.rs      MockData: cây thư mục Drive + máy tính, nội dung link, các thao tác ghi mock
+└── ui/
+    ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
+    ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
+    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
+    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, Smart Upload, bố cục, ngôn ngữ, theme, hàng đợi, cài đặt
+    ├── source_bar.rs   cụm "Drive của tôi | Link Drive" + ô dán link trên thanh trên
+    ├── nav.rs       cột trái: 5 khu vực Drive, dung lượng tài khoản ở đáy
+    ├── file_list.rs    danh sách ảo dùng chung 2 khung: tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
+    ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác)
+    ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
+    ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
+    ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
+    ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
+    ├── smart_menu.rs   Smart Upload: menu các thư mục đang theo dõi (trạng thái + Dừng)
+    ├── settings_form.rs Modal Cài đặt (4 thông số, bộ tăng / giảm)
+    ├── about.rs        hộp thoại Giới thiệu (+ nút giả lập trạng thái cập nhật)
+    ├── update_ui.rs    banner "có bản mới" + màn hình phủ khóa khi bắt buộc cập nhật
+    ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
+    ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
+    ├── queue_panel.rs  panel hàng đợi (đóng/mở)
+    ├── coffee.rs       hộp thoại mã QR + thông tin chuyển khoản
+    └── status_bar.rs   thanh trạng thái đáy
 ```
+
+## Phím tắt
+
+Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
+
+| Thao tác | Windows / Linux | macOS |
+|---|---|---|
+| Di chuyển vùng chọn (giữ `Shift`: mở rộng) | `↑` `↓` `PageUp` `PageDown` `Home` `End` | như bên |
+| Mở thư mục | `Enter` | `Enter` |
+| Lên thư mục cha | `Backspace`, `Alt+←` | `⌘↑`, `⌫` |
+| Chọn tất cả / bỏ chọn | `Ctrl+A` / `Esc` | `⌘A` / `Esc` |
+| Thư mục mới | `Ctrl+Shift+N` | `⌘⇧N` |
+| Đổi tên | `F2` | `F2` |
+| Chuyển vào thùng rác | `Delete` | `⌘⌫`, `⌦` |
+| Tìm trong thư mục | `Ctrl+F` | `⌘F` |
+| Dán link chia sẻ | `Ctrl+L` | `⌘L` |
+| Đóng / mở hàng đợi | `Ctrl+J` | `⌘J` |
+| Một cột / hai cột | `Ctrl+\` | `⌘\` |
+| Chuyển khung | `F6` | `F6` |
+| Cài đặt | `Ctrl+,` | `⌘,` |
+
+## Nhật ký thay đổi
+
+**Thanh trên cùng gọn lại**
+- Bỏ khối logo "p peaDrive" trong header: thanh tiêu đề của cửa sổ đã có icon và tên.
+- Cụm "Drive của tôi | Link Drive" và ô dán link nằm trên header, ngay sau tài khoản, nên hai khung bên dưới thẳng
+  hàng khi xem 2 cột (riêng Thùng rác và Bộ nhớ, khung Drive có thêm dải thông báo). Lỗi link hiện nổi ngay dưới ô.
+- Cửa sổ hẹp hơn 1240 px: chip tài khoản chỉ còn phần trước `@`, nút Smart Upload chỉ còn icon (`NARROW_WIDTH` trong
+  `src/ui/header.rs`). Thanh trên chỉ đổi theo bề rộng cửa sổ, không đổi khi chuyển 1 cột ↔ 2 cột.
+
+**Thông tin chuyển khoản, tải lên trong "Được chia sẻ với tôi"**
+- Hộp mã QR có thêm ngân hàng, số tài khoản (nút sao chép, bỏ khoảng trắng) và người thụ hưởng. Ba giá trị này là
+  `BANK_NAME`, `ACCOUNT_NUMBER`, `BENEFICIARY` ở đầu `src/ui/coffee.rs`: đổi ảnh QR thì sửa cho khớp.
+- Ảnh QR có thể là SVG, PNG hoặc JPG: thay `assets/coffee_qr.svg` rồi build lại; tệp mới khác tên hay khác đuôi thì
+  sửa đường dẫn `QR_FILE` trong cùng tệp đó. Ảnh được co giữ tỉ lệ cho vừa hộp thoại.
+- Thư mục trong "Được chia sẻ với tôi" mà bạn có quyền sửa giờ tạo thư mục, tải lên và kéo-thả được. Thư mục chỉ xem
+  vẫn khóa kèm lý do. Gốc danh sách không phải một thư mục nên không nhận tệp (thả lên thư mục trong đó thì được).
+
+**Mã QR chuyển khoản, Link Drive, đảo vùng chọn**
+- Bấm ly cà phê (ngay bên trái số phiên bản) để mở mã QR chuyển khoản. Ảnh là `assets/coffee_qr.svg`, nhúng vào app
+  lúc build. QR trong tệp hiện tại là dạng **đảo màu** (ô sáng trên nền tối), máy quét nào không thử đảo màu sẽ không
+  đọc được, nên quét thử bằng app ngân hàng trước khi phát hành.
+- Ô đầu hàng ở cột `Tên` đổi thành nút **Đảo vùng chọn** (chưa chọn gì thì bấm là chọn tất cả). Bỏ nút cùng chức
+  năng trên thanh công cụ danh sách.
+- Dung lượng Google Drive chuyển từ thanh trạng thái lên đáy cột trái, ngay trên cụm tốc độ tải xuống / tải lên.
+- **Link Drive** là cụm chuyển "Drive của tôi | Link Drive" (thay nút "Link" cũ). Link đã
+  mở được giữ khi chuyển qua lại, đổi tài khoản thì quên. Trong link thao tác như Drive: tạo thư mục, tải lên, kéo-thả,
+  đổi tên, thùng rác, tải xuống, chia sẻ link. Chỉ khóa / báo lý do khi không có quyền (link chỉ xem; link tới một tệp
+  thì không tải lên hay tạo thư mục được). Bỏ dải thông báo "chỉ xem và tải xuống".
+
+**Phần 8 - hoàn thiện, tối ưu**
+- **Phím tắt** (bảng ở trên) và **menu chuột phải** trên dòng / vùng trống của cả hai khung.
+- **Trạng thái rỗng, đang tải, lỗi**: lời nhắn riêng cho từng khu vực; lọc không ra kết quả có nút "Xóa bộ lọc";
+  Link Drive có nút dán từ bộ nhớ tạm, vòng xoay khi đang mở và báo lỗi ngay dưới ô dán; mất kết nối có nút "Thử lại",
+  tác vụ chuyển sang "Chờ kết nối".
+- **Danh sách ảo** cho hai khung và hàng đợi: chỉ dựng các dòng đang thấy (dữ liệu giả lập có thư mục
+  "Drone Library" 5.001 mục để thử). Danh sách dòng chỉ tính lại khi dữ liệu, bộ lọc hoặc cách sắp xếp đổi.
+- **Quét tệp thả vào chạy nền** (tối đa 1.000.000 mục, không đi theo liên kết tượng trưng bên trong) nên giao diện
+  không đơ với thư mục lớn.
+- **Chọn theo `.txt`** đọc tệp thật (tối đa 2 MiB, UTF-8 hoặc UTF-16). Mỗi tên cách nhau bằng xuống dòng, dấu phẩy
+  hoặc chấm phẩy; không tách theo dấu cách.
+- Hộp thoại đặt tên bôi đen sẵn tên (đổi tên tệp thì chừa phần đuôi). Chiều cao hàng đợi co theo cửa sổ.
+- Chỉ nhúng những icon đang dùng thay cho `AllAssets`; bản release bật `lto` và `strip`.
+
+**Sửa lỗi**
+- Không biên dịch được: `ui/about.rs` thiếu `Sizable`.
+- Bật "Chỉ mục tôi sở hữu" rồi sang "Được chia sẻ với tôi" / Chế độ Link: danh sách trống mà nút lại bị khóa.
+- `Backspace` trong Chế độ Link làm mất đường dẫn Drive đang mở.
+- Thư mục chỉ xem trong "Drive của tôi" vẫn nhận tệp thả vào.
+- Giữ nguyên tên khi đổi tên vẫn báo "đã đổi tên"; tên `.`, `..` hoặc có ký tự điều khiển được chấp nhận.
+- "Mở thư mục" chỉ bôi đen thư mục trong thư mục cha thay vì mở nó.
+- Hộp thoại chọn của hệ điều hành không mở được thì im lặng.
+- Bắt buộc cập nhật khi đang mở hộp thoại: hộp thoại nằm đè lên lớp khóa.
+
+**Phần 7 - hộp thoại hệ thống**
+- **Modal Cài đặt** (nút bánh răng hoặc `Ctrl+,` / `Cmd+,`): số worker mỗi tệp, kích thước chunk (MiB), ring buffer (MiB),
+  số tệp tải song song. Chunk và ring buffer đổi theo bội 2; có giới hạn nhỏ nhất / lớn nhất, "Khôi phục mặc định",
+  chỉ ghi vào cài đặt khi bấm Lưu. "Số tệp song song" áp dụng ngay cho hàng đợi.
+- **Thanh thư mục tải về** (chế độ 1 cột) đã hoạt động: "Đổi thư mục" mở hộp thoại chọn thư mục của hệ điều hành,
+  "Mở thư mục" mở trong File Explorer / Finder. Chọn thư mục không ghi được thì báo trước.
+- **Modal xác nhận thư mục dự phòng**: tải xuống vào nơi không có quyền ghi (thư mục `Windows`, `Program Files`
+  hoặc `Archive 2025` ở khung Máy tính, hoặc thư mục tải về mặc định không ghi được) => hỏi có lưu vào thư mục riêng
+  của peaDrive không; đồng ý thì tác vụ đi vào hàng đợi với nơi đến mới.
+- **Giới thiệu**: bấm số phiên bản `v0.0.1` ở thanh trạng thái. Có "Kiểm tra cập nhật" và (DEV) ba nút giả lập
+  trạng thái cập nhật.
+- **Banner cập nhật** khi có bản mới (Cập nhật ngay -> thanh tiến độ -> Khởi động lại để hoàn tất; hoặc Để sau).
+  Thanh trạng thái hiện chấm xanh cạnh số phiên bản khi có bản mới.
+- **Màn hình khóa** khi có cờ bắt buộc cập nhật: phủ kín cửa sổ, chặn chuột và phím tắt, chỉ còn nút "Cập nhật ngay".
+
+**Phần 6 - Smart Upload**
+- Nút "Smart Upload" ở header mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
+  bật / tắt **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
+  **đuôi tùy ý** (ví dụ `.braw, .r3d`). Dòng cuối cho biết nơi đến trên Drive: thư mục đang mở trong "Drive của tôi".
+- Kiểm tra khi bấm "Bắt đầu theo dõi": chưa chọn thư mục, chưa chọn định dạng, hoặc thư mục đã được theo dõi
+  => báo lỗi và giữ modal mở.
+- Khi có thư mục đang theo dõi, header hiện chỉ báo xanh "N thư mục". Bấm mở menu: đường dẫn (rê chuột xem đủ),
+  định dạng → nơi đến, trạng thái ("Đã phát hiện 3 tệp · mới nhất CLIP0003.MP4 (5 giây trước)"), nút **Dừng** từng
+  thư mục, **Dừng tất cả** và **Thêm thư mục**. Dừng theo dõi không hủy các tác vụ đã vào hàng đợi.
+- MOCK: mỗi vài giây "phát hiện" một tệp mới (đuôi lấy trong số đã chọn, tên kiểu `CLIP0003.MP4`, dung lượng ngẫu nhiên)
+  và đưa vào hàng đợi như một tác vụ tải lên.
+
+**Phần 5 - hàng đợi truyền tải**
+- Thanh đầu panel: tiêu đề + tóm tắt theo trạng thái ("2 đang chạy · 1 đang chờ · 1 lỗi") và điều khiển chung
+  **Tạm dừng tất cả / Tiếp tục tất cả / Dọn danh sách đã xong** (tự mờ khi không có gì để làm).
+- Mỗi tác vụ hai dòng: chiều truyền tải, tên tệp, `tài khoản · đã truyền / tổng`, thanh tiến trình + %, tốc độ,
+  trạng thái chi tiết (thời gian còn lại khi đang chạy, lý do khi lỗi - rê chuột xem đủ) và nút theo trạng thái:
+  Tạm dừng / Tiếp tục / Thử lại / Hủy.
+- Số nhảy liên tục (%, tốc độ, dung lượng) dùng font đơn cách của theme trong ô có bề rộng cố định => không xô layout.
+- Bộ mô phỏng (MOCK) chạy mỗi 250 ms: tác vụ đang chạy tiến dần với tốc độ dao động, xong thì chuyển Hoàn tất, các tác vụ
+  đang chờ tự chạy khi còn chỗ (tối đa `settings.parallel_files`, mặc định 3 - Phần 7 cho sửa). Rảnh thì không vẽ lại.
+- Nút "Hàng đợi (n)" ở header đếm tác vụ chưa kết thúc.
+
+**Phần 4 - kéo-thả**
+- Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
+  Khi kéo ngang qua: lớp phủ viền + nền nhạt + dòng "Thả để tải lên “tên thư mục”"; nơi không nhận được
+  (thư mục chỉ xem, thùng rác, các danh sách phẳng, link không cho quyền) thì đổi sang màu cảnh báo kèm lý do.
+- Chế độ 2 cột: kéo các mục đã chọn qua lại giữa khung Drive và khung Máy tính (Drive -> Máy tính = tải xuống,
+  Máy tính -> Drive = tải lên). Hình xem trước đi theo con trỏ ("tên tệp" hoặc "N mục"); thả lên dòng thư mục
+  hoặc lên cả khung. Mục trong thùng rác không kéo được.
+- Kéo cả nhóm: nhấn vào một dòng đang nằm trong vùng chọn nhiều dòng thì giữ nguyên vùng chọn để kéo;
+  chỉ nhấp (không kéo) mới thu về một dòng.
+- Nút "Tải lên" và "Tải thư mục lên" mở hộp thoại chọn của hệ điều hành, đi chung luồng với thả tệp.
+  (Tách hai nút vì trên Windows hộp thoại không chọn lẫn tệp và thư mục.)
+
+**Phần 3 - đa tài khoản, Chế độ Link, hoàn thiện khu vực Drive**
+- Menu tài khoản (bấm chip ở header): chuyển nhanh, thêm tài khoản (đăng nhập giả lập, kiểm tra email / trùng),
+  gỡ tài khoản (xác nhận; luôn giữ ít nhất một; gỡ tài khoản đang dùng thì tự chuyển sang tài khoản kề).
+  Mỗi tài khoản có cây Drive riêng; đổi tài khoản đưa khung Drive về gốc, thanh dung lượng đổi theo.
+- Chế độ Link: dán link rồi Enter để xem thư mục hoặc tệp của link (nay là Link Drive, xem các mục phía trên).
+  Chọn một khu vực ở cột trái sẽ quay về Drive.
+- Thùng rác: dải thông báo 30 ngày + nút "Dọn sạch thùng rác" (xác nhận). Bộ nhớ: dải dung lượng + "tệp lớn nhất trước".
+- Sửa `Dialog::footer`: nhận một phần tử (không phải closure như ví dụ cũ trong tài liệu), xem `dialogs.rs`.
+
+**Phần 2 - duyệt & thao tác file**
+- Cây thư mục thật trên mock cho cả Drive và Máy tính: nhấp đúp để vào, nút Back, breadcrumb bấm được
+  (đường dẫn dài tự rút gọn), ở gốc ổ đĩa Back về danh sách ổ đĩa.
+- Chọn dòng: nhấp, Ctrl/Cmd (thêm/bớt), Shift (chọn dải), ô tick, đảo vùng chọn.
+- Sắp xếp bằng cách bấm tiêu đề cột (tên "tự nhiên", thư mục luôn đứng trước), lọc "Chỉ mục tôi sở hữu".
+- Hộp thoại (Dialog / AlertDialog / Notification của GPUI Kit): tạo thư mục, đổi tên (Enter = OK, trùng tên
+  trên máy tính thì báo lỗi), chia sẻ link (sao chép vào clipboard), chuyển vào thùng rác, khôi phục,
+  xóa vĩnh viễn, chọn theo danh sách tên (`.txt`).
+- Tải xuống (Drive) và Tải lên Drive (Máy tính) đưa tác vụ vào hàng đợi.
+- Thao tác chỉ tác động lên các dòng đang hiển thị VÀ đang chọn: mục bị bộ lọc ẩn không bao giờ bị xóa nhầm.
+
+**v2 (chỉnh theo ảnh chụp build thật)**
+- Chế độ 2 cột: nút thao tác chỉ còn icon + tooltip, mỗi pane tự cắt phần tràn (không còn đè sang pane bên cạnh).
+- Mỗi pane tách 2 dòng: Back + breadcrumb + số mục / thao tác + ô tìm kiếm (breadcrumb có cả bề ngang).
+- Đăng ký `AllAssets` để dùng icon Lucide đúng nghĩa (thùng rác, đổi tên, tải lên/xuống, chia sẻ link, ổ đĩa...).
+- Status bar: cụm tốc độ cố định bề rộng, mũi tên nằm sát số.
+- Cửa sổ tối thiểu 1100×640 để chế độ 2 cột luôn đủ chỗ.
+
+## Lộ trình
+
+| Phần | Nội dung | Trạng thái |
+|---|---|---|
+| 1 | Cấu trúc dự án + khung giao diện chính + mock data | xong (đã build) |
+| 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
+| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Drive (dán URL, thao tác như Drive, chỉ khóa khi không có quyền) | xong (đã build) |
+| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
+| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong (đã build) |
+| 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | xong (đã build) |
+| 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | xong (đã build) |
+| 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | xong (đã build, mới thử trên Linux) |
+
+## Còn là "mock" (chờ nối backend thật)
+
+- Cây thư mục Drive / máy tính và tài khoản là dữ liệu giả. Thêm tài khoản coi như Google đã xác thực xong; link được
+  nhận dạng bằng mẫu URL rồi sinh nội dung giả sau khoảng 600 ms (bản thật: OAuth qua trình duyệt, gọi Drive API
+  theo id trong link và báo lỗi quyền truy cập). Quyền trên link cũng giả: URL có `role=viewer` hoặc `role=reader`
+  là chỉ xem, còn lại được sửa; thao tác ghi trong link chỉ đổi dữ liệu giả.
+- Tải lên / tải xuống / thả tệp chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật).
+  Hàng đợi chạy bằng bộ mô phỏng `MockData::tick_transfers`: bản thật nhận tiến độ từ bộ truyền tải, các hàm
+  `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
+- Mất kết nối: ở bản debug, bấm chấm kết nối ở thanh trạng thái để thử.
+- Cập nhật phiên bản: trạng thái do nút DEV (chỉ có ở bản debug) trong hộp thoại Giới thiệu đặt; "tải" bản cập nhật
+  là tiến độ giả 6 giây và "Khởi động lại" chỉ đặt lại trạng thái.
+- Quyền ghi của thư mục ở khung Máy tính lấy từ dữ liệu mock (`LocalEntry::writable`); thư mục tải về mặc định
+  được kiểm tra thật nếu tồn tại (thử tạo một tệp tạm), không thì dùng quy tắc theo tên.
+- Bốn thông số Cài đặt đã lưu được nhưng chỉ "số tệp song song" có tác dụng với hàng đợi mô phỏng.
+- Smart Upload chưa theo dõi hệ thống tệp thật: `MockData::tick_smart_upload` giả lập việc phát hiện tệp mới
+  (bản thật: bộ theo dõi hệ thống tệp, chỉ lấy tệp xuất hiện sau khi bắt đầu theo dõi và đã ghi xong).
