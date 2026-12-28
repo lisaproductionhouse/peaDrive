@@ -45,12 +45,12 @@ src/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
     ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
     ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
-    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
+    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, chỉ báo Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
     ├── source_bar.rs   cụm "Drive của tôi | Link Drive" + ô dán link trên thanh trên
     ├── nav.rs       cột icon bên trái: 5 khu vực Drive; đáy cột là dung lượng, Hàng đợi, Cài đặt
     ├── file_list.rs    danh sách ảo dùng chung 2 khung: thanh công cụ, tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
     ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác)
-    ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
+    ├── local_pane.rs   khung Máy tính (chế độ 2 cột): thao tác, Smart Upload, danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
     ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
@@ -87,9 +87,16 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Smart Upload vào cột Máy tính, bỏ hàng nhãn cột**
+- Nút Smart Upload chuyển từ thanh trên vào thanh công cụ cột Máy tính, thứ tự: Thư mục mới, Tải lên, Smart Upload,
+  Đổi tên. Vì cột này chỉ có ở chế độ 2 cột nên chế độ 1 cột không còn nút mở Smart Upload.
+- Chỉ báo "N thư mục" vẫn ở thanh trên (chỉ hiện khi đang theo dõi), để chế độ 1 cột còn xem, dừng và thêm được.
+- Bỏ hàng nhãn "Google Drive" / "Máy tính" ở đầu 2 cột. Cột đang nhận phím tắt có vạch tím mảnh ở mép trên
+  (`active_edge` trong `src/ui/widgets.rs`).
+
 **Cột icon bên trái, thanh công cụ một hàng**
 - Thanh trên: tài khoản ở đầu trái, ngay sau là "Drive của tôi | Link Drive"; nút đổi 1 cột / 2 cột ở góc phải.
-  Email và nhãn "Smart Upload" hiện đầy đủ ở mọi bề rộng cửa sổ.
+  Email tài khoản hiện đầy đủ ở mọi bề rộng cửa sổ.
 - Cột trái thành cột icon (rê chuột xem tên): 5 khu vực Drive; đáy cột là dung lượng tài khoản, Hàng đợi (kèm số tác
   vụ chưa kết thúc) và Cài đặt.
 - Thanh công cụ của mỗi khung gộp còn một hàng: nút thao tác, ô tìm kiếm, rồi "Mục sở hữu" và "Chọn từ .txt" (khung
@@ -164,7 +171,7 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 - **Màn hình khóa** khi có cờ bắt buộc cập nhật: phủ kín cửa sổ, chặn chuột và phím tắt, chỉ còn nút "Cập nhật ngay".
 
 **Phần 6 - Smart Upload**
-- Nút "Smart Upload" ở header mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
+- Nút "Smart Upload" (thanh công cụ cột Máy tính) mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
   bật / tắt **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
   **đuôi tùy ý** (ví dụ `.braw, .r3d`). Dòng cuối cho biết nơi đến trên Drive: thư mục đang mở trong "Drive của tôi".
 - Kiểm tra khi bấm "Bắt đầu theo dõi": chưa chọn thư mục, chưa chọn định dạng, hoặc thư mục đã được theo dõi

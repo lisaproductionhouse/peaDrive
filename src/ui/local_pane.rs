@@ -16,15 +16,13 @@ use crate::state::PaneKind;
 use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{Crumb, action_button, breadcrumb, pane_title, progress_bar};
+use crate::ui::widgets::{Crumb, action_button, active_edge, breadcrumb, progress_bar};
 
 impl PeaDriveApp {
     pub(crate) fn render_local_pane(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let lang = self.lang;
         let kind = PaneKind::Local;
 
-        let active = self.active_pane == kind;
-        let mut pane = v_flex()
+        let pane = v_flex()
             .id("local-pane")
             .flex_1()
             .min_w_0()
@@ -33,8 +31,8 @@ impl PeaDriveApp {
             // Phím tắt tác động lên khung vừa được bấm.
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.set_active_pane(PaneKind::Local, cx);
-            }))
-            .child(pane_title(pal, t(lang, Key::PaneComputer), pal.green, active));
+            }));
+        let mut pane = active_edge(pane, pal, self.active_pane == kind);
 
         if self.local_show_drives {
             pane = pane
@@ -202,18 +200,6 @@ impl PeaDriveApp {
             }))
             .into_any_element(),
             action_button(
-                "act-rename",
-                icons::rename(),
-                t(lang, Key::Rename),
-                t(lang, Key::Rename),
-                true,
-                !can_rename,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.action_rename(PaneKind::Local, window, cx);
-            }))
-            .into_any_element(),
-            action_button(
                 "act-upload",
                 icons::upload(),
                 t(lang, Key::UploadToDrive),
@@ -223,6 +209,31 @@ impl PeaDriveApp {
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_upload_local(window, cx);
+            }))
+            .into_any_element(),
+            // Luôn bấm được: thư mục nguồn chọn trong modal, không phụ thuộc thư mục đang mở.
+            action_button(
+                "act-smart",
+                icons::smart(),
+                t(lang, Key::SmartUpload),
+                t(lang, Key::SmartUpload),
+                true,
+                false,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_open_smart_dialog(window, cx);
+            }))
+            .into_any_element(),
+            action_button(
+                "act-rename",
+                icons::rename(),
+                t(lang, Key::Rename),
+                t(lang, Key::Rename),
+                true,
+                !can_rename,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_rename(PaneKind::Local, window, cx);
             }))
             .into_any_element(),
         ]

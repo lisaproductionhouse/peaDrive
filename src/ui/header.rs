@@ -1,5 +1,6 @@
-//! Thanh header: tài khoản và cụm chuyển nguồn Drive (`source_bar.rs`) bên trái; Smart Upload, ngôn ngữ,
-//! giao diện và nút 1 cột / 2 cột bên phải. Không có logo: thanh tiêu đề của cửa sổ đã có icon và tên.
+//! Thanh header: tài khoản và cụm chuyển nguồn Drive (`source_bar.rs`) bên trái; chỉ báo Smart Upload,
+//! ngôn ngữ, giao diện và nút 1 cột / 2 cột bên phải. Không có logo: thanh tiêu đề của cửa sổ đã có icon.
+//! Nút mở Smart Upload nằm ở thanh công cụ của cột Máy tính (`local_pane.rs`).
 
 use gpui_kit::component::{
     IconName, Selectable as _, Sizable as _, Theme, ThemeMode,
@@ -11,7 +12,6 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::i18n::{Key, smart_chip, t};
-use crate::ui::icons;
 use crate::ui::palette::Palette;
 
 impl PeaDriveApp {
@@ -34,17 +34,7 @@ impl PeaDriveApp {
                 this.toggle_account_menu(cx);
             }));
 
-        // Smart Upload: nút mở modal cấu hình + (khi đang theo dõi) chỉ báo số thư mục, bấm để xem / dừng.
-        let smart_btn = Button::new("btn-smart")
-            .ghost()
-            .small()
-            .icon(icons::smart())
-            .label(t(lang, Key::SmartUpload))
-            .tooltip(t(lang, Key::TipSmartUpload))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.action_open_smart_dialog(window, cx);
-            }));
-
+        // Khi đang theo dõi: chỉ báo số thư mục (cả 1 cột lẫn 2 cột), bấm để xem / dừng / thêm.
         let watch_count = self.data.watch_count();
         let smart_indicator = (watch_count > 0).then(|| {
             let tip = t(lang, Key::TipSmartUpload);
@@ -139,7 +129,6 @@ impl PeaDriveApp {
             .border_color(pal.border)
             .child(account_btn)
             .child(self.render_source_bar(pal, cx))
-            .child(smart_btn)
             .children(smart_indicator)
             .child(lang_btn)
             .child(theme_btn)

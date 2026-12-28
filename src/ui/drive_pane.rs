@@ -17,7 +17,7 @@ use crate::state::{DriveArea, PaneKind};
 use crate::ui::drag::DragPayload;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{Crumb, action_button, breadcrumb, pane_title, progress_bar, v_divider};
+use crate::ui::widgets::{Crumb, action_button, active_edge, breadcrumb, progress_bar, v_divider};
 
 /// Cửa sổ 1 cột hẹp hơn mức này: "mục sở hữu" và "chọn từ .txt" chỉ còn icon để ô tìm kiếm đủ chỗ.
 const TOOL_LABELS_MIN_WIDTH: f32 = 1220.0;
@@ -29,7 +29,6 @@ impl PeaDriveApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let lang = self.lang;
         let dual = self.layout.is_dual();
         let compact_tools =
             dual || window.viewport_size().width < px(TOOL_LABELS_MIN_WIDTH);
@@ -49,8 +48,7 @@ impl PeaDriveApp {
                 this.set_active_pane(PaneKind::Drive, cx);
             }));
         if dual {
-            let active = self.active_pane == PaneKind::Drive;
-            pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue, active));
+            pane = active_edge(pane, pal, self.active_pane == PaneKind::Drive);
         }
         // 2 cột: dải thông báo xuống đáy khung để thanh công cụ và tiêu đề cột thẳng hàng với khung Máy tính.
         let notice = self.drive_notice(pal);

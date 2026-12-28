@@ -92,27 +92,11 @@ pub fn empty_view(
         .children(action.map(|button| div().pt_1().child(button)))
 }
 
-/// Dải tiêu đề của mỗi pane (chỉ hiện ở chế độ 2 cột để phân biệt Drive / Máy tính).
-/// `active`: khung đang nhận phím tắt.
-pub fn pane_title(pal: Palette, text: &'static str, dot: Hsla, active: bool) -> Div {
-    h_flex()
-        .h(px(28.))
-        .w_full()
-        .flex_none()
-        .px_3()
-        .gap_2()
-        .items_center()
-        .bg(pal.muted.opacity(0.35))
-        .border_b_1()
-        .border_color(if active { pal.primary } else { pal.border })
-        .child(div().size(px(8.)).flex_none().rounded_full().bg(dot))
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if active { pal.fg } else { pal.muted_fg })
-                .child(text),
-        )
+/// Chế độ 2 cột: vạch màu ở mép trên của khung đang nhận phím tắt. Khung kia có vạch trong suốt
+/// cùng bề dày để hai bên vẫn thẳng hàng.
+pub fn active_edge<E: Styled>(pane: E, pal: Palette, active: bool) -> E {
+    pane.border_t_2()
+        .border_color(pal.violet.opacity(if active { 1.0 } else { 0.0 }))
 }
 
 // ── Huy hiệu loại tệp ─────────────────────────────────────────────────────

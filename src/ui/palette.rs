@@ -29,7 +29,7 @@ pub struct Palette {
     pub magenta: Hsla,
     /// Cố định: chấm "thuộc sở hữu người khác".
     pub orange: Hsla,
-    /// Cố định: cụm chuyển nguồn "Drive của tôi / Link Drive".
+    /// Cố định: cụm chuyển nguồn "Drive của tôi / Link Drive", vạch đánh dấu khung đang chọn.
     pub violet: Hsla,
     /// Cố định: màu thương hiệu peaDrive (xanh đậu).
     pub brand: Hsla,

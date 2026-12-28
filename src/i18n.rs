@@ -64,8 +64,6 @@ pub enum Key {
     TipThemeToLight,
     TipSettings,
     // Khung làm việc
-    PaneDrive,
-    PaneComputer,
     Back,
     SearchPlaceholder,
     ColName,
@@ -320,8 +318,6 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::TipSettings => ["Settings (Ctrl+,)", "Cài đặt (Ctrl+,)", "设置 (Ctrl+,)"],
 
         // ── Khung làm việc ───────────────────────────────────────────
-        Key::PaneDrive => ["Google Drive", "Google Drive", "Google 云端硬盘"],
-        Key::PaneComputer => ["This computer", "Máy tính", "此电脑"],
         Key::Back => ["Back", "Quay lại", "返回"],
         Key::SearchPlaceholder => ["Search", "Tìm kiếm", "搜索"],
         Key::ColName => ["Name", "Tên", "名称"],
