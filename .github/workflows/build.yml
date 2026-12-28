@@ -1,32 +1,30 @@
-name: Rust Build
-
+name: build
 on:
-  push:
-    branches: [ "main", "master", "egui" ]
+  push: { branches: [main] }
   pull_request:
-    branches: [ "main", "master", "egui" ]
   workflow_dispatch:
 
+# Hai flavor từ một mã nguồn (xem docs/FLAVORS.md):
+#   public   = mặc định           → scope drive.readonly + drive.file
+#   personal = cờ full-drive      → scope drive (toàn quyền), thư mục dữ liệu / keychain / OAuth client riêng
+# Đóng gói .msi/.exe/.dmg sẽ thêm khi có app GPUI.
+
 jobs:
-  build:
-    name: Build on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+  test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest] # Bạn có thể thêm 'ubuntu-latest', 'macos-latest' vào đây nếu muốn build đa nền tảng
-
+        include:
+          - { os: ubuntu-latest,  flavor: public,   args: "" }
+          - { os: ubuntu-latest,  flavor: personal, args: "--features full-drive" }
+          # Liệt kê ổ đĩa dùng API Windows (GetLogicalDrives / GetDiskFreeSpaceExW): Ubuntu không kiểm thử được.
+          - { os: windows-latest, flavor: public,   args: "-p peadrive-core --lib local::" }
+          - { os: windows-latest, flavor: public,   args: "-p peadrive-viewmodel" }
+          - { os: macos-latest,   flavor: public,   args: "-p peadrive-viewmodel" }
+    runs-on: ${{ matrix.os }}
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
-
-    - name: Build Project (Release)
-      run: cargo build --release
-
-    - name: Upload Windows Executable
-      uses: actions/upload-artifact@v4
-      with:
-        name: PeaDrive-Windows
-        path: target/release/peaDrive.exe
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test (${{ matrix.os }}, ${{ matrix.flavor }})
+        run: cargo test ${{ matrix.args }}

@@ -1,257 +1,133 @@
-# peaDrive — UI shell (GPUI Kit 0.13, dữ liệu giả lập)
+# peaDrive
 
-Giao diện desktop cho trình quản lý / tải lên-xuống Google Drive. Hiện chỉ có UI + mock data.
+Ứng dụng desktop **Windows & macOS** tải file/thư mục Google Drive tốc độ cao. **100% Rust**, giao diện GPUI — không server giao diện trên `127.0.0.1`.
+
+- **Xác thực:** Google OAuth 2.0 **PKCE (S256)**. Backend Rust mở *trình duyệt mặc định của OS*, nhận `code`, đổi token, lưu trong Keychain (macOS) / Credential Manager (Windows).
+- **Tải:** Direct Chunked Streaming — mỗi file chia chunk, **worker pool** tải song song bằng `Range`, ghi qua **ring buffer** thẳng xuống `.part` bằng `pwrite` đúng offset.
+- **Quota:** dùng API chính thức bằng tài khoản của bạn; tự giảm worker khi bị rate limit; khi file báo `downloadQuotaExceeded` thì copy server-side vào Drive cá nhân, tải bản copy rồi xoá (với scope `drive.file`, bước copy chỉ chạy được khi Drive cho phép copy file nguồn; nếu bị từ chối, app báo cách tự tạo bản sao trên Drive rồi dán link bản sao).
+- **Resume:** `<tên>.part` + `<tên>.peadrive` (bitmap chunk) · khôi phục hàng đợi sau khi mở lại app.
+- **Tải lên thủ công:** chọn file/thư mục bên khung *Máy của tôi* rồi bấm **Tải lên** (hoặc kéo-thả sang khung Google Drive, hoặc kéo thẳng từ File Explorer / Finder vào khung Google Drive): app dựng lại cấu trúc thư mục trên Drive, xếp mỗi file vào **Hàng đợi** (phiên *resumable*) và bỏ qua file đã có đúng phiên bản. Xem mục [Tải lên thủ công](#tải-lên-thủ-công) và [Kéo-thả](#kéo-thả).
+- **Smart Upload:** worker nền tự quét thư mục render (DaVinci, Capture One…) và tải file mới lên Drive qua phiên *resumable*; chỉ tải file đã **không bị sửa đổi ít nhất 2 phút**. Xem mục [Smart Upload](#smart-upload-tải-lên-tự-động-file-đang-render).
+
+Kiến trúc chi tiết: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Ghép giao diện GPUI: [`docs/GPUI_INTEGRATION.md`](docs/GPUI_INTEGRATION.md).
+
+**Hai bản build từ một mã nguồn:** bản mặc định (*public*, phát hành rộng rãi) xin `drive.readonly` + `drive.file`; bản cá nhân (*personal*, cờ Cargo `full-drive`) xin toàn quyền `drive`. Hai bản chỉ khác nhau ở bộ scope và danh tính (tên app, thư mục dữ liệu, keychain, OAuth client) — xem [`docs/FLAVORS.md`](docs/FLAVORS.md).
+
+## Chuẩn bị Google OAuth (một lần)
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → tạo project → bật **Google Drive API**.
+2. *OAuth consent screen* → thêm tài khoản của bạn làm **Test user**; ở mục *Data access* khai báo **đúng hai scope** `drive.readonly` và `drive.file` (xem bên dưới; bản `full-drive`: đúng **một** scope `drive`, ở project riêng).
+3. *Credentials* → **Create credentials → OAuth client ID** → loại **Desktop app**.
+4. Điền *Client ID* và *Client secret* vào file của flavor ở **gốc dự án**: `.env.public` (bản mặc định) hoặc `.env.personal` (bản `full-drive`) — sao chép từ `.env.public.example` / `.env.personal.example`. `build.rs` đọc file lúc build và **khoá cứng** vào app: người dùng cuối không nhập và không đổi được (Cài đặt không có ô nhập API/OAuth; app không đọc client từ file, biến môi trường hay Cài đặt lúc chạy). Hai file thật chứa secret nên nằm trong `.gitignore`; chỉ commit file `.example`. Chi tiết: [`docs/FLAVORS.md`](docs/FLAVORS.md).
+
+> **Lưu ý**
+> - **Scope** (hằng `OAUTH_SCOPES` trong `crates/peadrive-core/src/config.rs`; phải khớp từng chữ với danh sách ở consent screen). Bản mặc định xin hai scope:
+>   - `https://www.googleapis.com/auth/drive.readonly` — xem và tải mọi file (duyệt, liệt kê, tải về, export). Google xếp vào nhóm **restricted**.
+>   - `https://www.googleapis.com/auth/drive.file` — tạo file/thư mục mới; sửa/xoá/chia sẻ **chỉ những mục do chính peaDrive tạo**. Nhóm non-sensitive.
+>   - Hệ quả: peaDrive **không** đổi tên/xoá/chia sẻ được file có sẵn của bạn trên Drive (các mục đó bị làm mờ trong menu chuột phải) và chỉ tải lên được vào *Drive của tôi* hoặc thư mục do peaDrive tạo. Nếu thư mục cùng tên đã có sẵn, peaDrive tạo thư mục `<tên> (peaDrive)` bên cạnh. Chi tiết: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#quyền-drive-scope).
+>   - Vì có `drive.readonly`, phát hành rộng rãi vẫn phải qua *restricted scope verification* của Google. Hướng dẫn nộp hồ sơ: [`docs/GOOGLE_VERIFICATION.md`](docs/GOOGLE_VERIFICATION.md).
+>   - Bản `full-drive` (cá nhân) xin **một** scope `https://www.googleapis.com/auth/drive` (restricted): toàn quyền nên không có các hạn chế trên. Dùng project / Client ID riêng và không phát hành rộng rãi (xem [`docs/FLAVORS.md`](docs/FLAVORS.md)).
+>   - **Thông báo quyền riêng tư** kèm link <https://peamark.com/privacy> **phải** hiển thị ngay trong giao diện (yêu cầu với app GPUI): màn hình đăng nhập (ngay dưới nút *Kết nối Google Drive*) và hộp thoại *Giới thiệu* (bấm vào số phiên bản ở chân thanh bên); hằng `PRIVACY_URL` trong `ui/app.js`.
+> - Project ở trạng thái **Testing** → refresh token chỉ sống **7 ngày**. Chuyển consent screen sang **In production** để không phải đăng nhập lại.
+> - `client_secret` của Desktop app không phải bí mật thật sự nhưng Google vẫn yêu cầu khi đổi code.
+> - Chỉ có **một** socket loopback tạm trên `127.0.0.1:<cổng ngẫu nhiên>` trong lúc đăng nhập (Google bắt buộc với client Desktop), đóng ngay khi nhận code.
+
+## Chạy / build
+
+Yêu cầu: Rust ≥ 1.85. App giao diện (GPUI) chưa nằm trong repo này; hiện build và kiểm thử được lõi và viewmodel:
 
 ```bash
-cargo run                       # chạy thử giao diện
-cargo test                      # bài kiểm tra
-cargo clippy --all-targets      # soát lỗi
+# OAuth client của từng flavor nằm trong file riêng ở gốc dự án (xem bước 4 ở trên)
+cp .env.public.example .env.public          # rồi điền PEADRIVE_CLIENT_ID / PEADRIVE_CLIENT_SECRET
+cp .env.personal.example .env.personal      # chỉ cần khi build bản cá nhân
+
+cargo test                                  # unit + e2e với Drive giả lập (Range, ngắt kết nối, 429, quota, export…)
+cargo test --features full-drive    # cùng bộ test cho bản cá nhân
 ```
 
-Yêu cầu: **Rust 1.100 trở lên** (edition 2024). `gpui-pre` dùng vài API chỉ ổn định từ bản này, cũ hơn sẽ báo lỗi
-biên dịch (cập nhật bằng `rustup update stable`). Trên Linux cần thêm gói phát triển của `libxkbcommon` và
-`libxkbcommon-x11`. Lần build đầu tải và biên dịch GPUI nên khá lâu.
+Build **release** dừng với lỗi rõ ràng nếu file của flavor thiếu hoặc chưa điền đủ Client ID / secret; build dev và test chỉ cảnh báo (đăng nhập sẽ báo "chưa được nhúng Client ID"). Biến môi trường `PEADRIVE_CLIENT_*` bị bỏ qua.
+
+
+## Cài đặt hiệu năng (Ctrl/⌘ + ,)
+
+| Mục | Mặc định | Ghi chú |
+|---|---|---|
+| Worker mỗi file | 8 | tối đa 32; tự giảm một nửa khi rate limit, tăng lại 1 mỗi 10s yên ổn |
+| Chunk | 16 MiB | 1–128 MiB |
+| Ring buffer mỗi worker | 8 MiB | RAM tối đa ≈ worker × ring × số file song song |
+| File song song | 2 | |
 
 ## Cấu trúc
 
 ```
-assets/
-└── coffee_qr.svg    mã QR chuyển khoản hiện khi bấm ly cà phê (nhúng thẳng vào app)
-src/
-├── main.rs          khởi tạo Application, assets, theme, mở cửa sổ
-├── assets.rs        nguồn icon: bộ mặc định + đúng các icon Lucide app dùng
-├── app/
-│   ├── mod.rs       PeaDriveApp: state UI, dữ liệu hiển thị (rows, có lưu lại), render gốc
-│   ├── commands.rs  nối phím tắt / menu chuột phải với thao tác
-│   ├── nav.rs       vào / ra thư mục, breadcrumb, đổi khu vực, đổi ổ đĩa
-│   ├── select.rs    chọn dòng (nhấp, Ctrl/Cmd, Shift, đảo), sắp xếp, lọc
-│   ├── actions.rs   thao tác file trên mock: tạo, đổi tên, trùng tên, thùng rác, tải, chọn theo .txt
-│   ├── accounts.rs  đa tài khoản: chuyển, thêm (kiểm tra email), gỡ
-│   ├── link.rs      Link Drive: dán link, mở (đang tải / lỗi), chuyển qua lại với "Drive của tôi"
-│   ├── queue.rs     hàng đợi: điều khiển chung, từng tác vụ, vòng mô phỏng tiến trình
-│   ├── smart.rs     Smart Upload: bật / dừng theo dõi thư mục
-│   ├── settings.rs  Cài đặt hiệu năng, thư mục tải về (Đổi / Mở), kiểm tra quyền ghi
-│   ├── update.rs    cập nhật phiên bản: banner, màn hình khóa khi bắt buộc cập nhật
-│   └── dnd.rs       kéo-thả: thả tệp từ hệ điều hành, kéo giữa 2 khung, nút Tải lên (hộp thoại hệ thống)
-├── rows.rs          Row (view-model dùng chung 2 khung) + sắp xếp tự nhiên + khớp tên
-├── state.rs         enum trạng thái: LayoutMode, DriveArea, PaneKind, SortSpec, ListState
-├── i18n.rs          EN / VI / ZH  (thêm chuỗi: Key + một dòng trong t())
-├── keys.rs          bảng phím tắt + danh sách hiện trong hộp thoại F1
-├── format.rs        định dạng dung lượng / tốc độ / %
-├── data/
-│   ├── models.rs    struct dữ liệu (DriveItem, TransferTask, Account, ...)
-│   └── mock.rs      MockData: cây thư mục Drive + máy tính, nội dung link, các thao tác ghi mock
-└── ui/
-    ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
-    ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
-    ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
-    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
-    ├── source_bar.rs   cụm "Drive của tôi | Link Drive" + ô dán link trên thanh trên
-    ├── nav.rs       cột icon bên trái: 5 khu vực Drive; đáy cột là dung lượng, Hàng đợi, Cài đặt
-    ├── file_list.rs    danh sách ảo dùng chung 2 khung: thanh công cụ, tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
-    ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác)
-    ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
-    ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
-    ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
-    ├── smart_form.rs   Smart Upload: modal cấu hình (form là view riêng) + chip định dạng
-    ├── smart_menu.rs   Smart Upload: menu các thư mục đang theo dõi (trạng thái + Dừng)
-    ├── settings_form.rs Modal Cài đặt (4 thông số, bộ tăng / giảm)
-    ├── about.rs        hộp thoại Giới thiệu (+ nút giả lập trạng thái cập nhật)
-    ├── update_ui.rs    banner "có bản mới" + màn hình phủ khóa khi bắt buộc cập nhật
-    ├── drag.rs         gói dữ liệu kéo (kiêm hình xem trước theo con trỏ) + lớp phủ phản hồi khi kéo ngang qua
-    ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
-    ├── queue_panel.rs  panel hàng đợi (đóng/mở)
-    ├── coffee.rs       hộp thoại mã QR + thông tin chuyển khoản
-    └── status_bar.rs   thanh trạng thái đáy
+crates/peadrive-core       lõi: auth · drive · engine (tải xuống / tải lên / Smart Upload / hàng đợi) · local · update
+                           · service (mặt cắt cho giao diện) · backend (runtime Tokio cho GPUI) · paths
+crates/peadrive-viewmodel  logic giao diện thuần Rust: sắp xếp, chọn, điều hướng, Link Mode, nhập danh sách, hàng đợi,
+                           hộp thoại, đa ngôn ngữ VI/EN/ZH, tuỳ chọn, VietQR
+assets/icons               icon ứng dụng
+docs/                      kiến trúc, hai bản build, xác minh Google, ghép giao diện GPUI
 ```
 
-## Phím tắt
+## Giao diện
 
-Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
+Giao diện web cũ (Tauri) đã được gỡ bỏ; giao diện mới viết bằng **GPUI** và ghép vào hai crate trên theo [`docs/GPUI_INTEGRATION.md`](docs/GPUI_INTEGRATION.md) (kèm checklist mọi màn hình cần có). Nút **Gửi 1 ly cà phê** sẽ bật lại trong app GPUI; nội dung và mã VietQR (một tài khoản TPBank duy nhất) đã có trong `peadrive-viewmodel`.
 
-| Thao tác | Windows / Linux | macOS |
-|---|---|---|
-| Di chuyển vùng chọn (giữ `Shift`: mở rộng) | `↑` `↓` `PageUp` `PageDown` `Home` `End` | như bên |
-| Mở thư mục | `Enter` | `Enter` |
-| Lên thư mục cha | `Backspace`, `Alt+←` | `⌘↑`, `⌫` |
-| Chọn tất cả / bỏ chọn | `Ctrl+A` / `Esc` | `⌘A` / `Esc` |
-| Thư mục mới | `Ctrl+Shift+N` | `⌘⇧N` |
-| Đổi tên | `F2` | `F2` |
-| Chuyển vào thùng rác | `Delete` | `⌘⌫`, `⌦` |
-| Tìm trong thư mục | `Ctrl+F` | `⌘F` |
-| Dán link chia sẻ | `Ctrl+L` | `⌘L` |
-| Đóng / mở hàng đợi | `Ctrl+J` | `⌘J` |
-| Một cột / hai cột | `Ctrl+\` | `⌘\` |
-| Chuyển khung | `F6` | `F6` |
-| Cài đặt | `Ctrl+,` | `⌘,` |
 
-## Nhật ký thay đổi
+## Tải lên thủ công
 
-**Cột icon bên trái, thanh công cụ một hàng**
-- Thanh trên: tài khoản ở đầu trái, ngay sau là "Drive của tôi | Link Drive"; nút đổi 1 cột / 2 cột ở góc phải.
-  Email và nhãn "Smart Upload" hiện đầy đủ ở mọi bề rộng cửa sổ.
-- Cột trái thành cột icon (rê chuột xem tên): 5 khu vực Drive; đáy cột là dung lượng tài khoản, Hàng đợi (kèm số tác
-  vụ chưa kết thúc) và Cài đặt.
-- Thanh công cụ của mỗi khung gộp còn một hàng: nút thao tác, ô tìm kiếm, rồi "Mục sở hữu" và "Chọn từ .txt" (khung
-  Drive). Thanh này dùng nhãn ngắn; menu chuột phải, hộp thoại và tooltip giữ tên đầy đủ.
-- Nút thu về icon khi chật: 2 cột thì mọi nút; 1 cột với cửa sổ hẹp hơn 1220 px thì riêng "Mục sở hữu" và
-  "Chọn từ .txt" (`TOOL_LABELS_MIN_WIDTH` trong `src/ui/drive_pane.rs`).
-- Ở chế độ 2 cột, dải thông báo (Thùng rác, Bộ nhớ, thư mục máy tính chỉ đọc) nằm ở đáy khung nên hai danh sách
-  thẳng hàng. Chế độ 1 cột, dải Thùng rác / Bộ nhớ vẫn ở phía trên.
+Chọn file và/hoặc thư mục bên khung **Máy của tôi**, mở thư mục Drive đích bên khung Google Drive rồi bấm **Tải lên** (hoặc kéo-thả sang khung Drive, hoặc chuột phải → *Tải lên Google Drive*). Cũng có thể kéo file/thư mục **từ File Explorer / Finder** thả thẳng vào khung Drive — xem mục [Kéo-thả](#kéo-thả).
 
-**Thanh trên cùng gọn lại**
-- Bỏ khối logo "p peaDrive" trong header: thanh tiêu đề của cửa sổ đã có icon và tên.
-- Cụm "Drive của tôi | Link Drive" và ô dán link nằm trên header, ngay sau tài khoản, nên hai khung bên dưới thẳng
-  hàng khi xem 2 cột. Lỗi link hiện nổi ngay dưới ô.
+- **Cấu trúc đích:** thư mục đã chọn trở thành thư mục con của thư mục Drive đang mở, giữ nguyên thư mục con (kể cả thư mục rỗng); file chọn lẻ vào thẳng thư mục đang mở. Bỏ qua file ẩn (tên bắt đầu bằng `.`), liên kết tượng trưng và file rỗng (Drive không nhận phiên 0 byte); quét tối đa 16 cấp thư mục con.
+- **Không tải trùng:** mỗi file được đối chiếu với Drive bằng cùng cơ chế chữ ký `pdSrc` như Smart Upload: đã có đúng phiên bản thì bỏ qua; file do peaDrive tải lên trước đó mà nguồn đã đổi thì ghi đè đúng file cũ; còn lại tạo mới. Khác Smart Upload: chạy **một lần**, mọi định dạng và không bắt file phải "yên" 2 phút (bạn tự chọn file đã xong).
+- **Quyền `drive.file` (bản mặc định):** chỉ ghi được vào *Drive của tôi* và thư mục do peaDrive tạo. Nếu thư mục đang mở **không** do peaDrive tạo, app **hỏi** trước rồi mới tải vào `Drive của tôi › peaDrive Uploads › <tên thư mục đang mở>` (thư mục do app tạo; sau đó bạn kéo sang đúng chỗ trên Google Drive nếu muốn). File cùng tên do bạn tự tải lên bằng web không bao giờ bị ghi đè. Bản `full-drive` ghi được vào mọi thư mục nên không hỏi.
+- Mỗi file là một tác vụ trong **Hàng đợi** (tạm dừng / huỷ / thử lại như tải xuống). Tác vụ dở dang không được lưu qua lần mở app sau; chạy lại đúng thao tác đó thì file đã lên được bỏ qua.
 
-**Thông tin chuyển khoản, tải lên trong "Được chia sẻ với tôi"**
-- Hộp mã QR có thêm ngân hàng, số tài khoản (nút sao chép, bỏ khoảng trắng) và người thụ hưởng. Ba giá trị này là
-  `BANK_NAME`, `ACCOUNT_NUMBER`, `BENEFICIARY` ở đầu `src/ui/coffee.rs`: đổi ảnh QR thì sửa cho khớp.
-- Ảnh QR có thể là SVG, PNG hoặc JPG: thay `assets/coffee_qr.svg` rồi build lại; tệp mới khác tên hay khác đuôi thì
-  sửa đường dẫn `QR_FILE` trong cùng tệp đó. Ảnh được co giữ tỉ lệ cho vừa hộp thoại.
-- Thư mục trong "Được chia sẻ với tôi" mà bạn có quyền sửa giờ tạo thư mục, tải lên và kéo-thả được. Thư mục chỉ xem
-  vẫn khóa kèm lý do. Gốc danh sách không phải một thư mục nên không nhận tệp (thả lên thư mục trong đó thì được).
+Lõi: `Service::upload(folder_id, paths, use_fallback)` → `UploadStarted`. Đích không ghi được và chưa đồng ý thì trả `needs_fallback` mà chưa làm gì.
 
-**Mã QR chuyển khoản, Link Drive, đảo vùng chọn**
-- Bấm ly cà phê (ngay bên trái số phiên bản) để mở mã QR chuyển khoản. Ảnh là `assets/coffee_qr.svg`, nhúng vào app
-  lúc build. QR trong tệp hiện tại là dạng **đảo màu** (ô sáng trên nền tối), máy quét nào không thử đảo màu sẽ không
-  đọc được, nên quét thử bằng app ngân hàng trước khi phát hành.
-- Ô đầu hàng ở cột `Tên` đổi thành nút **Đảo vùng chọn** (chưa chọn gì thì bấm là chọn tất cả). Bỏ nút cùng chức
-  năng trên thanh công cụ danh sách.
-- Dung lượng Google Drive chuyển từ thanh trạng thái lên đáy cột trái, ngay trên cụm tốc độ tải xuống / tải lên.
-- **Link Drive** là cụm chuyển "Drive của tôi | Link Drive" (thay nút "Link" cũ). Link đã
-  mở được giữ khi chuyển qua lại, đổi tài khoản thì quên. Trong link thao tác như Drive: tạo thư mục, tải lên, kéo-thả,
-  đổi tên, thùng rác, tải xuống, chia sẻ link. Chỉ khóa / báo lý do khi không có quyền (link chỉ xem; link tới một tệp
-  thì không tải lên hay tạo thư mục được). Bỏ dải thông báo "chỉ xem và tải xuống".
+## Kéo-thả
 
-**Phần 8 - hoàn thiện, tối ưu**
-- **Phím tắt** (bảng ở trên) và **menu chuột phải** trên dòng / vùng trống của cả hai khung.
-- **Trạng thái rỗng, đang tải, lỗi**: lời nhắn riêng cho từng khu vực; lọc không ra kết quả có nút "Xóa bộ lọc";
-  Link Drive có nút dán từ bộ nhớ tạm, vòng xoay khi đang mở và báo lỗi ngay dưới ô dán; mất kết nối có nút "Thử lại",
-  tác vụ chuyển sang "Chờ kết nối".
-- **Danh sách ảo** cho hai khung và hàng đợi: chỉ dựng các dòng đang thấy (dữ liệu giả lập có thư mục
-  "Drone Library" 5.001 mục để thử). Danh sách dòng chỉ tính lại khi dữ liệu, bộ lọc hoặc cách sắp xếp đổi.
-- **Quét tệp thả vào chạy nền** (tối đa 1.000.000 mục, không đi theo liên kết tượng trưng bên trong) nên giao diện
-  không đơ với thư mục lớn.
-- **Chọn theo `.txt`** đọc tệp thật (tối đa 2 MiB, UTF-8 hoặc UTF-16). Mỗi tên cách nhau bằng xuống dòng, dấu phẩy
-  hoặc chấm phẩy; không tách theo dấu cách.
-- Hộp thoại đặt tên bôi đen sẵn tên (đổi tên tệp thì chừa phần đuôi). Chiều cao hàng đợi co theo cửa sổ.
-- Chỉ nhúng những icon đang dùng thay cho `AllAssets`; bản release bật `lto` và `strip`.
+Mọi cách kéo-thả đều đi qua đúng luồng của nút **Tải lên** / **Tải xuống** (cùng kiểm tra, cùng hàng đợi, cùng thông báo).
 
-**Sửa lỗi**
-- Không biên dịch được: `ui/about.rs` thiếu `Sizable`.
-- Bật "Chỉ mục tôi sở hữu" rồi sang "Được chia sẻ với tôi" / Chế độ Link: danh sách trống mà nút lại bị khóa.
-- `Backspace` trong Chế độ Link làm mất đường dẫn Drive đang mở.
-- Thư mục chỉ xem trong "Drive của tôi" vẫn nhận tệp thả vào.
-- Giữ nguyên tên khi đổi tên vẫn báo "đã đổi tên"; tên `.`, `..` hoặc có ký tự điều khiển được chấp nhận.
-- "Mở thư mục" chỉ bôi đen thư mục trong thư mục cha thay vì mở nó.
-- Hộp thoại chọn của hệ điều hành không mở được thì im lặng.
-- Bắt buộc cập nhật khi đang mở hộp thoại: hộp thoại nằm đè lên lớp khóa.
+- **Từ File Explorer / Finder vào app:** thả file và/hoặc thư mục vào khung **Google Drive** = tải lên thư mục Drive đang mở. Thả chỗ khác chỉ nhắc, không làm gì.
+- **Giữa hai khung:** kéo hàng đã chọn (hoặc một hàng chưa chọn — khi đó chỉ chọn riêng hàng đó): *Máy → Drive* = tải lên, *Drive → Máy* = tải xuống thư mục đang mở bên máy.
+- Chỉ nhận file có **đường dẫn thật trên đĩa** (không nhận nội dung trong `.zip` mở bằng Explorer, tệp đính kèm thư…). Windows: chạy peaDrive bằng *Run as administrator* thì Explorer quyền thường không thả vào được (UIPI).
 
-**Phần 7 - hộp thoại hệ thống**
-- **Modal Cài đặt** (nút bánh răng hoặc `Ctrl+,` / `Cmd+,`): số worker mỗi tệp, kích thước chunk (MiB), ring buffer (MiB),
-  số tệp tải song song. Chunk và ring buffer đổi theo bội 2; có giới hạn nhỏ nhất / lớn nhất, "Khôi phục mặc định",
-  chỉ ghi vào cài đặt khi bấm Lưu. "Số tệp song song" áp dụng ngay cho hàng đợi.
-- **Thanh thư mục tải về** (chế độ 1 cột) đã hoạt động: "Đổi thư mục" mở hộp thoại chọn thư mục của hệ điều hành,
-  "Mở thư mục" mở trong File Explorer / Finder. Chọn thư mục không ghi được thì báo trước.
-- **Modal xác nhận thư mục dự phòng**: tải xuống vào nơi không có quyền ghi (thư mục `Windows`, `Program Files`
-  hoặc `Archive 2025` ở khung Máy tính, hoặc thư mục tải về mặc định không ghi được) => hỏi có lưu vào thư mục riêng
-  của peaDrive không; đồng ý thì tác vụ đi vào hàng đợi với nơi đến mới.
-- **Giới thiệu**: bấm số phiên bản `v0.0.1` ở thanh trạng thái. Có "Kiểm tra cập nhật" và (DEV) ba nút giả lập
-  trạng thái cập nhật.
-- **Banner cập nhật** khi có bản mới (Cập nhật ngay -> thanh tiến độ -> Khởi động lại để hoàn tất; hoặc Để sau).
-  Thanh trạng thái hiện chấm xanh cạnh số phiên bản khi có bản mới.
-- **Màn hình khóa** khi có cờ bắt buộc cập nhật: phủ kín cửa sổ, chặn chuột và phím tắt, chỉ còn nút "Cập nhật ngay".
+Cách nối với GPUI: [`docs/GPUI_INTEGRATION.md`](docs/GPUI_INTEGRATION.md). Sau khi ghép, kiểm tra tay trên cả Windows và macOS: kéo một file, một thư mục có thư mục con, 20+ mục; rê ra khỏi cửa sổ; thả sai khung; màn hình tỷ lệ > 100 % / Retina.
 
-**Phần 6 - Smart Upload**
-- Nút "Smart Upload" ở header mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
-  bật / tắt **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
-  **đuôi tùy ý** (ví dụ `.braw, .r3d`). Dòng cuối cho biết nơi đến trên Drive: thư mục đang mở trong "Drive của tôi".
-- Kiểm tra khi bấm "Bắt đầu theo dõi": chưa chọn thư mục, chưa chọn định dạng, hoặc thư mục đã được theo dõi
-  => báo lỗi và giữ modal mở.
-- Khi có thư mục đang theo dõi, header hiện chỉ báo xanh "N thư mục". Bấm mở menu: đường dẫn (rê chuột xem đủ),
-  định dạng → nơi đến, trạng thái ("Đã phát hiện 3 tệp · mới nhất CLIP0003.MP4 (5 giây trước)"), nút **Dừng** từng
-  thư mục, **Dừng tất cả** và **Thêm thư mục**. Dừng theo dõi không hủy các tác vụ đã vào hàng đợi.
-- MOCK: mỗi vài giây "phát hiện" một tệp mới (đuôi lấy trong số đã chọn, tên kiểu `CLIP0003.MP4`, dung lượng ngẫu nhiên)
-  và đưa vào hàng đợi như một tác vụ tải lên.
+## Smart Upload (tải lên tự động file đang render)
 
-**Phần 5 - hàng đợi truyền tải**
-- Thanh đầu panel: tiêu đề + tóm tắt theo trạng thái ("2 đang chạy · 1 đang chờ · 1 lỗi") và điều khiển chung
-  **Tạm dừng tất cả / Tiếp tục tất cả / Dọn danh sách đã xong** (tự mờ khi không có gì để làm).
-- Mỗi tác vụ hai dòng: chiều truyền tải, tên tệp, `tài khoản · đã truyền / tổng`, thanh tiến trình + %, tốc độ,
-  trạng thái chi tiết (thời gian còn lại khi đang chạy, lý do khi lỗi - rê chuột xem đủ) và nút theo trạng thái:
-  Tạm dừng / Tiếp tục / Thử lại / Hủy.
-- Số nhảy liên tục (%, tốc độ, dung lượng) dùng font đơn cách của theme trong ô có bề rộng cố định => không xô layout.
-- Bộ mô phỏng (MOCK) chạy mỗi 250 ms: tác vụ đang chạy tiến dần với tốc độ dao động, xong thì chuyển Hoàn tất, các tác vụ
-  đang chờ tự chạy khi còn chỗ (tối đa `settings.parallel_files`, mặc định 3 - Phần 7 cho sửa). Rảnh thì không vẽ lại.
-- Nút hàng đợi ở cột icon bên trái có số đếm tác vụ chưa kết thúc (tối đa "99+").
+Chọn một (hoặc nhiều) thư mục bên khung **Máy của tôi**, mở thư mục Drive đích bên khung Google Drive, bấm **Smart Upload** → chọn định dạng (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG/JPEG, PNG — tick sẵn — và ô nhập thêm đuôi file tuỳ ý) → **Bắt đầu tải lên**. Nút chỉ bấm được khi đang chọn ít nhất một thư mục. Mỗi thư mục có một worker nền ở backend (`engine/smart.rs`) quét thư mục (cả thư mục con) mỗi 10 giây và tự tải lên file mới do DaVinci Resolve, Capture One… xuất ra.
 
-**Phần 4 - kéo-thả**
-- Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).
-  Khi kéo ngang qua: lớp phủ viền + nền nhạt + dòng "Thả để tải lên “tên thư mục”"; nơi không nhận được
-  (thư mục chỉ xem, thùng rác, các danh sách phẳng, link không cho quyền) thì đổi sang màu cảnh báo kèm lý do.
-- Chế độ 2 cột: kéo các mục đã chọn qua lại giữa khung Drive và khung Máy tính (Drive -> Máy tính = tải xuống,
-  Máy tính -> Drive = tải lên). Hình xem trước đi theo con trỏ ("tên tệp" hoặc "N mục"); thả lên dòng thư mục
-  hoặc lên cả khung. Mục trong thùng rác không kéo được.
-- Kéo cả nhóm: nhấn vào một dòng đang nằm trong vùng chọn nhiều dòng thì giữ nguyên vùng chọn để kéo;
-  chỉ nhấp (không kéo) mới thu về một dòng.
-- Nút "Tải lên" và "Tải thư mục lên" mở hộp thoại chọn của hệ điều hành, đi chung luồng với thả tệp.
-  (Tách hai nút vì trên Windows hộp thoại không chọn lẫn tệp và thư mục.)
+- **Luật bắt buộc — không tải file đang render dở:** chỉ đưa vào hàng đợi file có `Modified Time` cách giờ hệ thống **ít nhất 2 phút** (`SMART_MIN_AGE`). Điều kiện này được kiểm tra lại lần nữa ngay lúc bắt đầu gửi (tác vụ có thể chờ lâu trong hàng đợi), và nếu file bị ghi tiếp giữa chừng thì việc gửi dừng lại. File bị ghi lại phải "yên" đủ 2 phút một lần nữa. File rỗng hoặc đang bị phần mềm khác khoá độc quyền cũng được chờ.
+- **Đích:** `<thư mục Drive đang mở>/<tên thư mục nguồn>/<thư mục con…>/<file>`; thư mục còn thiếu được tạo tự động. Hộp thoại hiện sẵn đường dẫn đích.
+- **Không tải trùng:** trước khi xếp hàng, worker đối chiếu với Drive. Chưa có → tạo mới. Đã có đúng phiên bản này (chữ ký `dung lượng:ngày sửa` ghi trong `appProperties.pdSrc`), hoặc file tải tay cùng tên và cùng dung lượng → bỏ qua. Có bản cũ của chính file này → **ghi đè** (giữ link; Drive giữ lịch sử phiên bản), nên render lại cùng tên không sinh bản trùng. Bước đối chiếu này được làm hai lần — lúc quét (để không xếp hàng file đã có) và lại ngay lúc tác vụ bắt đầu gửi — nên dù file bị ghi lại giữa chừng hay tác vụ lỗi được xếp hàng lại cũng không thể sinh bản trùng; file đã có đúng phiên bản hiện là dòng *Đã có sẵn* trong hàng đợi.
+- **Tải lên:** phiên *resumable* của Drive, chunk theo cài đặt Chunk nhưng tối đa 32 MiB, tiếp tục được sau mất mạng / tạm dừng / lỗi 5xx. Tác vụ hiện trong **Hàng đợi** (cột Thao tác = Tải lên) và tạm dừng / huỷ / thử lại như tải xuống; tác vụ lỗi tự xếp hàng lại sau 5 phút. "Tạm dừng tất cả" cũng dừng quét.
+- **Quản lý:** khi có thư mục đang được theo dõi, thanh Hàng đợi hiện nút ⚡ kèm số thư mục → danh sách (đã tải lên / đã có trên Drive / đang chờ ổn định) và nút **Dừng**. Dừng chỉ ngừng theo dõi; file đã vào hàng đợi vẫn tải tiếp.
 
-**Phần 3 - đa tài khoản, Chế độ Link, hoàn thiện khu vực Drive**
-- Menu tài khoản (bấm chip ở header): chuyển nhanh, thêm tài khoản (đăng nhập giả lập, kiểm tra email / trùng),
-  gỡ tài khoản (xác nhận; luôn giữ ít nhất một; gỡ tài khoản đang dùng thì tự chuyển sang tài khoản kề).
-  Mỗi tài khoản có cây Drive riêng; đổi tài khoản đưa khung Drive về gốc, thanh dung lượng đổi theo.
-- Chế độ Link: dán link rồi Enter để xem thư mục hoặc tệp của link (nay là Link Drive, xem các mục phía trên).
-  Chọn một khu vực ở cột trái sẽ quay về Drive.
-- Thùng rác: dải thông báo 30 ngày + nút "Dọn sạch thùng rác" (xác nhận). Bộ nhớ: dải dung lượng + "tệp lớn nhất trước".
-- Sửa `Dialog::footer`: nhận một phần tử (không phải closure như ví dụ cũ trong tài liệu), xem `dialogs.rs`.
+Lõi: `Service::smart_start`, `smart_list`, `smart_stop`; `Service::queue` kèm số thư mục đang theo dõi (`smart`).
 
-**Phần 2 - duyệt & thao tác file**
-- Cây thư mục thật trên mock cho cả Drive và Máy tính: nhấp đúp để vào, nút Back, breadcrumb bấm được
-  (đường dẫn dài tự rút gọn), ở gốc ổ đĩa Back về danh sách ổ đĩa.
-- Chọn dòng: nhấp, Ctrl/Cmd (thêm/bớt), Shift (chọn dải), ô tick, đảo vùng chọn.
-- Sắp xếp bằng cách bấm tiêu đề cột (tên "tự nhiên", thư mục luôn đứng trước), lọc "Chỉ mục tôi sở hữu".
-- Hộp thoại (Dialog / AlertDialog / Notification của GPUI Kit): tạo thư mục, đổi tên (Enter = OK, trùng tên
-  trên máy tính thì báo lỗi), chia sẻ link (sao chép vào clipboard), chuyển vào thùng rác, khôi phục,
-  xóa vĩnh viễn, chọn theo danh sách tên (`.txt`).
-- Tải xuống (Drive) và Tải lên Drive (Máy tính) đưa tác vụ vào hàng đợi.
-- Thao tác chỉ tác động lên các dòng đang hiển thị VÀ đang chọn: mục bị bộ lọc ẩn không bao giờ bị xóa nhầm.
+## Kiểm tra phiên bản (máy chủ của bạn)
 
-**v2 (chỉnh theo ảnh chụp build thật)**
-- Chế độ 2 cột: nút thao tác chỉ còn icon + tooltip, mỗi pane tự cắt phần tràn (không còn đè sang pane bên cạnh).
-- Mỗi pane tách 2 dòng: Back + breadcrumb + số mục / thao tác + ô tìm kiếm (breadcrumb có cả bề ngang).
-- Đăng ký `AllAssets` để dùng icon Lucide đúng nghĩa (thùng rác, đổi tên, tải lên/xuống, chia sẻ link, ổ đĩa...).
-- Status bar: cụm tốc độ cố định bề rộng, mũi tên nằm sát số.
-- Cửa sổ tối thiểu 1100×640 để chế độ 2 cột luôn đủ chỗ.
+Ngay khi app khởi động, backend gọi `GET <API>?app=peadrive&version=<phiên bản app>` (đúng `check_version.php` + `app_config.json` bạn gửi):
 
-## Lộ trình
+- `force_update = true` (thấp hơn `min_required_version`) → **app bị chặn hoàn toàn**: lớp phủ làm mờ toàn bộ app, bên trên là modal không tắt/ẩn được ("Phiên bản ứng dụng của bạn đã cũ. Vui lòng cập nhật lên phiên bản mới nhất để tiếp tục sử dụng." + nút **Cập nhật ngay**). Nút mở **liên kết tải thẳng** `https://www.peamark.com/app-api/download.php?app=peadrive&os=win` bằng trình duyệt mặc định. Việc chặn nằm **ở backend**: mọi lời gọi khác bị từ chối và các tác vụ đang chạy bị tạm dừng, nên không vượt qua được bằng cách bỏ qua giao diện.
+- `update_available = true` (thấp hơn `latest_version`) → chỉ hiện thông báo có bản mới như trước, không chặn.
+- Không liên lạc được máy chủ / máy chủ trả lỗi → **không chặn** (chỉ chặn khi máy chủ nói rõ phiên bản đã cũ).
+- Phiên bản app lấy từ `version` trong `Cargo.toml` (workspace) — **hiện đặt `0.0.1`** (giai đoạn đang phát triển, chưa phát hành); cả hai flavor dùng chung một phiên bản. Khi phát hành bản mới nhớ đổi cả hai file (cargo tự cập nhật dòng `peadrive` / `peadrive-core` trong `Cargo.lock` khi build); test `app_version_is_defined_once_and_matches_tauri_conf` báo ngay nếu hai file lệch nhau. **Lưu ý máy chủ:** với `0.0.1`, máy chủ sẽ coi app thấp hơn `latest_version` (hiện thông báo có bản mới) và nếu thấp hơn `min_required_version` thì lớp chặn bắt buộc cập nhật xuất hiện — trong giai đoạn đang phát triển hãy đặt cả hai giá trị này trong `app_config.json` về `0.0.1`; khi phát hành thật thì đặt lại cho khớp bản phát hành (muốn thử với máy chủ khác thì build với `PEADRIVE_VERSION_API`, xem dòng dưới).
+- URL API mặc định `https://www.peamark.com/app-api/check_version.php`; cố định trong mã nguồn (`config.rs`). Muốn trỏ một bản build sang máy chủ khác (thử nghiệm) thì đặt biến môi trường `PEADRIVE_VERSION_API` **lúc build**; lúc chạy app không đọc biến môi trường nên người dùng cuối không đổi được.
+- **Liên kết tải bản mới** — nút *Cập nhật ngay* của lớp chặn và nút *Tải về* của thanh "Đã có bản mới" — là hằng số `UPDATE_URL` trong `crates/peadrive-core/src/config.rs`: `https://www.peamark.com/app-api/download.php?app=peadrive&os=win` trên Windows, `os=mac` trên macOS (`https://www.peamark.com/app-api/download.php?app=peadrive&os=mac`). Địa chỉ phải là `https` (route mở link từ chối mọi scheme khác) và chỉ khai báo ở đúng một chỗ: `bridge.js` không giữ bản sao nào mà hỏi backend qua `/api/status`.
 
-| Phần | Nội dung | Trạng thái |
-|---|---|---|
-| 1 | Cấu trúc dự án + khung giao diện chính + mock data | xong (đã build) |
-| 2 | Duyệt & thao tác file: breadcrumb/Back thật, chọn nhiều (Shift/Ctrl), đảo chọn, nhập `.txt` để tick hàng loạt, sắp xếp, lọc "Chỉ mục tôi sở hữu", tạo thư mục / đổi tên / chia sẻ link / thùng rác | xong (đã build) |
-| 3 | Đa tài khoản (popup chuyển / thêm / gỡ), các khu vực Drive đầy đủ, Link Drive (dán URL, thao tác như Drive, chỉ khóa khi không có quyền) | xong (đã build) |
-| 4 | Kéo-thả: file từ OS thả vào Drive (hiệu ứng khi kéo ngang), kéo nội bộ giữa 2 pane | xong (đã build) |
-| 5 | Hàng đợi đầy đủ: điều khiển chung, nút từng dòng, số cố định chiều rộng, mô phỏng tiến trình | xong (đã build) |
-| 6 | Smart Upload: modal cấu hình, chọn định dạng, chỉ báo + popup thư mục đang theo dõi | xong (đã build) |
-| 7 | Hộp thoại hệ thống: Cài đặt (`Ctrl+,`), xác nhận thư mục dự phòng, Giới thiệu `v0.0.1`, banner cập nhật, màn hình khóa bắt buộc cập nhật | xong (đã build) |
-| 8 | Hoàn thiện: phím tắt, trạng thái rỗng/lỗi/đang tải, virtual list cho danh sách lớn, rà soát i18n, dọn code | xong (đã build, mới thử trên Linux) |
+## Giới hạn đã biết
 
-## Còn là "mock" (chờ nối backend thật)
-
-- Cây thư mục Drive / máy tính và tài khoản là dữ liệu giả. Thêm tài khoản coi như Google đã xác thực xong; link được
-  nhận dạng bằng mẫu URL rồi sinh nội dung giả sau khoảng 600 ms (bản thật: OAuth qua trình duyệt, gọi Drive API
-  theo id trong link và báo lỗi quyền truy cập). Quyền trên link cũng giả: URL có `role=viewer` hoặc `role=reader`
-  là chỉ xem, còn lại được sửa; thao tác ghi trong link chỉ đổi dữ liệu giả.
-- Tải lên / tải xuống / thả tệp chỉ thêm tác vụ vào hàng đợi (dung lượng tệp thả từ hệ điều hành lấy thật).
-  Hàng đợi chạy bằng bộ mô phỏng `MockData::tick_transfers`: bản thật nhận tiến độ từ bộ truyền tải, các hàm
-  `task_*` / `queue_*` thành lệnh gửi cho bộ truyền tải đó.
-- Mất kết nối: ở bản debug, bấm chấm kết nối ở thanh trạng thái để thử.
-- Cập nhật phiên bản: trạng thái do nút DEV (chỉ có ở bản debug) trong hộp thoại Giới thiệu đặt; "tải" bản cập nhật
-  là tiến độ giả 6 giây và "Khởi động lại" chỉ đặt lại trạng thái.
-- Quyền ghi của thư mục ở khung Máy tính lấy từ dữ liệu mock (`LocalEntry::writable`); thư mục tải về mặc định
-  được kiểm tra thật nếu tồn tại (thử tạo một tệp tạm), không thì dùng quy tắc theo tên.
-- Bốn thông số Cài đặt đã lưu được nhưng chỉ "số tệp song song" có tác dụng với hàng đợi mô phỏng.
-- Smart Upload chưa theo dõi hệ thống tệp thật: `MockData::tick_smart_upload` giả lập việc phát hiện tệp mới
-  (bản thật: bộ theo dõi hệ thống tệp, chỉ lấy tệp xuất hiện sau khi bắt đầu theo dõi và đã ghi xong).
+- **Ổ đĩa trong "Máy tính"**: dung lượng ổ trên Windows đọc thẳng bằng `GetDiskFreeSpaceExW` (không qua `fs4`: `fs4` gọi `GetVolumePathNameW` trước, hàm này lỗi trên ổ RAM disk ImDisk nên ổ từng biến mất khỏi danh sách). Ổ không đọc được dung lượng (đầu đọc thẻ trống, ổ mạng ngắt…) không hiện. Không thấy một ổ? Chạy `tools/drive-probe.ps1` (PowerShell, cửa sổ thường): nó phát lại từng bước của hàm đọc dung lượng, in kết quả và thời gian của mỗi bước, rồi chỉ ra bước nào làm ổ bị ẩn.
+- Tải xuống, tải lên (thủ công và Smart Upload), duyệt Drive (Của tôi, Được chia sẻ, Có gắn dấu sao, Thùng rác, Bộ nhớ), tạo thư mục, đổi tên, xoá, chia sẻ link đều hoạt động; riêng tải lên và các thao tác sửa/xoá/chia sẻ bị giới hạn theo quyền `drive.file` ở bản mặc định (xem mục *Quyền `drive.file`* bên dưới).
+- Bản trước dùng một ô keychain chung; sau khi nâng cấp, tài khoản đã đăng nhập ở bản cũ cần đăng nhập lại một lần (mỗi tài khoản một ô riêng).
+- Gỡ (đăng xuất) một tài khoản sẽ **tạm dừng** (không xoá) tác vụ của nó; đăng nhập lại đúng tài khoản đó rồi *Thử lại/Tiếp tục* để chạy tiếp.
+- **Smart Upload không được khôi phục sau khi tắt app**, và tác vụ tải lên dở dang cũng không lưu: mở lại app thì chọn lại thư mục rồi bấm *Bắt đầu tải lên* (file đã có đúng phiên bản trên Drive được bỏ qua, file còn dở tải lại từ đầu).
+- Smart Upload bỏ qua file ẩn (tên bắt đầu bằng `.`), liên kết tượng trưng và file rỗng; quét tối đa 16 cấp thư mục con.
+- Thông báo lỗi từ backend Rust hiện chỉ có tiếng Việt (giao diện thì đủ VI/EN/ZH).
+- Vị trí *Bộ nhớ dùng chung* (Shared Drive) được lõi hỗ trợ nhưng giao diện chủ ý không hiện (`drive_pane::SIDEBAR`).
+- **Quyền `drive.file` (bản mặc định)**: peaDrive chỉ sửa, xoá, đổi tên, chia sẻ được mục do chính nó tạo (các mục khác bị làm mờ trong menu chuột phải) và chỉ tải lên được vào *Drive của tôi* hoặc thư mục do peaDrive tạo. Thư mục trùng tên của bạn được giữ nguyên: peaDrive dùng thư mục `<tên> (peaDrive)` bên cạnh. Bản copy dự phòng khi hết quota tải chỉ chạy nếu Drive cho phép copy file nguồn — chưa kiểm chứng bằng tài khoản thật (xem [`docs/GOOGLE_VERIFICATION.md`](docs/GOOGLE_VERIFICATION.md)). Bản `full-drive` không có các giới hạn này.
+- Bản copy dự phòng cần dung lượng trống trong Drive của bạn (tài khoản miễn phí 15 GB). Nếu app bị tắt đột ngột khi đang copy, bản tạm nằm trong thư mục `peaDrive Temp` ở My Drive — có thể xoá tay.
+- File Google Docs/Sheets/Slides (và Drawings) tải trực tiếp được, xuất sang docx/xlsx/pptx/pdf qua `files.export`. Drive chỉ cho xuất tối đa **10 MB**; vượt quá thì tác vụ báo lỗi và hướng dẫn tải từ trình duyệt. Tải lại cùng một file Google sẽ tạo bản `tên (1)…` vì không so được nội dung.
+- Chưa ký số (code signing/notarization): Windows SmartScreen / macOS Gatekeeper sẽ cảnh báo với bản tự build.
