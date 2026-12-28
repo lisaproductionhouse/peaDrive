@@ -170,6 +170,12 @@ pub enum Key {
     DropBlockedSharedRoot,
     DropNeedFolder,
     UploadFolder,
+    // Nhãn ngắn trên thanh công cụ (tên đầy đủ vẫn dùng ở menu, hộp thoại và tooltip).
+    UploadFolderShort,
+    ShareShort,
+    TrashShort,
+    OwnedShort,
+    ImportShort,
     // Hàng đợi
     StatusCanceled,
     PauseAll,
@@ -317,11 +323,7 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::PaneDrive => ["Google Drive", "Google Drive", "Google 云端硬盘"],
         Key::PaneComputer => ["This computer", "Máy tính", "此电脑"],
         Key::Back => ["Back", "Quay lại", "返回"],
-        Key::SearchPlaceholder => [
-            "Search in this folder…",
-            "Tìm trong thư mục này…",
-            "在此文件夹中搜索…",
-        ],
+        Key::SearchPlaceholder => ["Search", "Tìm kiếm", "搜索"],
         Key::ColName => ["Name", "Tên", "名称"],
         Key::ColModified => ["Modified", "Ngày sửa", "修改日期"],
         Key::ColSize => ["Size", "Dung lượng", "大小"],
@@ -572,6 +574,11 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "请先打开一个文件夹",
         ],
         Key::UploadFolder => ["Upload folder", "Tải thư mục lên", "上传文件夹"],
+        Key::UploadFolderShort => ["Upload folder", "Tải thư mục", "上传文件夹"],
+        Key::ShareShort => ["Share", "Chia sẻ", "分享"],
+        Key::TrashShort => ["Trash", "Bỏ thùng rác", "移到回收站"],
+        Key::OwnedShort => ["Owned", "Mục sở hữu", "我拥有的"],
+        Key::ImportShort => ["From .txt", "Chọn từ .txt", "从 .txt 选择"],
 
         // ── Hàng đợi ─────────────────────────────────────────────────
         Key::StatusCanceled => ["Canceled", "Đã hủy", "已取消"],

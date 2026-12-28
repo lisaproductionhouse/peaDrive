@@ -235,17 +235,21 @@ pub fn breadcrumb(pal: Palette, crumbs: Vec<Crumb>) -> Div {
 
 // ── Nút thao tác ──────────────────────────────────────────────────────────
 
-/// Nút của thanh công cụ: có nhãn khi đủ chỗ; `compact` (chế độ 2 cột) chỉ còn icon, nhãn là tooltip.
+/// Nút của thanh công cụ: có nhãn ngắn `label` khi đủ chỗ; `compact` chỉ còn icon. `name` là tên đầy đủ,
+/// hiện khi rê chuột (bỏ qua nếu nút đã hiện đúng tên đó).
 pub fn action_button(
     id: &'static str,
     icon: Icon,
     label: &'static str,
+    name: &'static str,
     compact: bool,
     disabled: bool,
 ) -> Button {
     let button = Button::new(id).ghost().small().icon(icon).disabled(disabled);
     if compact {
-        button.tooltip(label)
+        button.tooltip(name)
+    } else if label != name {
+        button.label(label).tooltip(name)
     } else {
         button.label(label)
     }

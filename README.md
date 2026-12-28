@@ -45,10 +45,10 @@ src/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
     ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
     ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
-    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, Smart Upload, bố cục, ngôn ngữ, theme, hàng đợi, cài đặt
+    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
     ├── source_bar.rs   cụm "Drive của tôi | Link Drive" + ô dán link trên thanh trên
-    ├── nav.rs       cột trái: 5 khu vực Drive, dung lượng tài khoản ở đáy
-    ├── file_list.rs    danh sách ảo dùng chung 2 khung: tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
+    ├── nav.rs       cột icon bên trái: 5 khu vực Drive; đáy cột là dung lượng, Hàng đợi, Cài đặt
+    ├── file_list.rs    danh sách ảo dùng chung 2 khung: thanh công cụ, tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
     ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác)
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột) + danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
@@ -87,12 +87,22 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Cột icon bên trái, thanh công cụ một hàng**
+- Thanh trên: tài khoản ở đầu trái, ngay sau là "Drive của tôi | Link Drive"; nút đổi 1 cột / 2 cột ở góc phải.
+  Email và nhãn "Smart Upload" hiện đầy đủ ở mọi bề rộng cửa sổ.
+- Cột trái thành cột icon (rê chuột xem tên): 5 khu vực Drive; đáy cột là dung lượng tài khoản, Hàng đợi (kèm số tác
+  vụ chưa kết thúc) và Cài đặt.
+- Thanh công cụ của mỗi khung gộp còn một hàng: nút thao tác, ô tìm kiếm, rồi "Mục sở hữu" và "Chọn từ .txt" (khung
+  Drive). Thanh này dùng nhãn ngắn; menu chuột phải, hộp thoại và tooltip giữ tên đầy đủ.
+- Nút thu về icon khi chật: 2 cột thì mọi nút; 1 cột với cửa sổ hẹp hơn 1220 px thì riêng "Mục sở hữu" và
+  "Chọn từ .txt" (`TOOL_LABELS_MIN_WIDTH` trong `src/ui/drive_pane.rs`).
+- Ở chế độ 2 cột, dải thông báo (Thùng rác, Bộ nhớ, thư mục máy tính chỉ đọc) nằm ở đáy khung nên hai danh sách
+  thẳng hàng. Chế độ 1 cột, dải Thùng rác / Bộ nhớ vẫn ở phía trên.
+
 **Thanh trên cùng gọn lại**
 - Bỏ khối logo "p peaDrive" trong header: thanh tiêu đề của cửa sổ đã có icon và tên.
 - Cụm "Drive của tôi | Link Drive" và ô dán link nằm trên header, ngay sau tài khoản, nên hai khung bên dưới thẳng
-  hàng khi xem 2 cột (riêng Thùng rác và Bộ nhớ, khung Drive có thêm dải thông báo). Lỗi link hiện nổi ngay dưới ô.
-- Cửa sổ hẹp hơn 1240 px: chip tài khoản chỉ còn phần trước `@`, nút Smart Upload chỉ còn icon (`NARROW_WIDTH` trong
-  `src/ui/header.rs`). Thanh trên chỉ đổi theo bề rộng cửa sổ, không đổi khi chuyển 1 cột ↔ 2 cột.
+  hàng khi xem 2 cột. Lỗi link hiện nổi ngay dưới ô.
 
 **Thông tin chuyển khoản, tải lên trong "Được chia sẻ với tôi"**
 - Hộp mã QR có thêm ngân hàng, số tài khoản (nút sao chép, bỏ khoảng trắng) và người thụ hưởng. Ba giá trị này là
@@ -174,7 +184,7 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 - Số nhảy liên tục (%, tốc độ, dung lượng) dùng font đơn cách của theme trong ô có bề rộng cố định => không xô layout.
 - Bộ mô phỏng (MOCK) chạy mỗi 250 ms: tác vụ đang chạy tiến dần với tốc độ dao động, xong thì chuyển Hoàn tất, các tác vụ
   đang chờ tự chạy khi còn chỗ (tối đa `settings.parallel_files`, mặc định 3 - Phần 7 cho sửa). Rảnh thì không vẽ lại.
-- Nút "Hàng đợi (n)" ở header đếm tác vụ chưa kết thúc.
+- Nút hàng đợi ở cột icon bên trái có số đếm tác vụ chưa kết thúc (tối đa "99+").
 
 **Phần 4 - kéo-thả**
 - Kéo tệp / thư mục từ File Explorer / Finder thả vào khung Drive (hoặc lên một dòng thư mục để tải vào thư mục đó).

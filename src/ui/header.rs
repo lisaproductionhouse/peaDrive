@@ -1,5 +1,5 @@
-//! Thanh header: tài khoản, cụm chuyển nguồn Drive (`source_bar.rs`), và các nút bố cục / ngôn ngữ /
-//! giao diện / hàng đợi / cài đặt. Không có logo: thanh tiêu đề của cửa sổ đã có icon và tên.
+//! Thanh header: tài khoản và cụm chuyển nguồn Drive (`source_bar.rs`) bên trái; Smart Upload, ngôn ngữ,
+//! giao diện và nút 1 cột / 2 cột bên phải. Không có logo: thanh tiêu đề của cửa sổ đã có icon và tên.
 
 use gpui_kit::component::{
     IconName, Selectable as _, Sizable as _, Theme, ThemeMode,
@@ -14,36 +14,19 @@ use crate::i18n::{Key, smart_chip, t};
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 
-/// Cửa sổ hẹp hơn mức này: rút gọn email và Smart Upload để ô dán link vẫn đủ rộng.
-const NARROW_WIDTH: f32 = 1240.0;
-
 impl PeaDriveApp {
-    pub(crate) fn render_header(
-        &self,
-        pal: Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(crate) fn render_header(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
-        // Chỉ phụ thuộc bề rộng cửa sổ: đổi 1 cột ↔ 2 cột hay bật Link Drive không làm thanh xê dịch.
-        let narrow = window.viewport_size().width < px(NARROW_WIDTH);
         let dual = self.layout.is_dual();
         let email = self.data.active_account().email.clone();
-        // Số tác vụ chưa kết thúc (không tính Hoàn tất / Đã hủy).
-        let task_count = self.data.pending_count();
 
-        // Bấm chip: mở menu chuyển / thêm / gỡ tài khoản (xem `account_menu.rs`). Menu luôn hiện đủ
-        // email, nên trên cửa sổ hẹp chip chỉ cần phần trước @.
-        let account_label = match email.split_once('@') {
-            Some((name, _)) if narrow => name.to_string(),
-            _ => email.clone(),
-        };
+        // Bấm chip: mở menu chuyển / thêm / gỡ tài khoản (xem `account_menu.rs`).
         let account_btn = Button::new("btn-account")
             .ghost()
             .small()
-            .max_w(px(240.))
+            .max_w(px(260.))
             .icon(IconName::CircleUser)
-            .label(account_label)
+            .label(email)
             .dropdown_caret(true)
             .selected(self.account_menu_open)
             .tooltip(t(lang, Key::TipAccount))
@@ -52,27 +35,15 @@ impl PeaDriveApp {
             }));
 
         // Smart Upload: nút mở modal cấu hình + (khi đang theo dõi) chỉ báo số thư mục, bấm để xem / dừng.
-        let smart_tip: SharedString = if narrow {
-            format!(
-                "{}: {}",
-                t(lang, Key::SmartUpload),
-                t(lang, Key::TipSmartUpload)
-            )
-            .into()
-        } else {
-            t(lang, Key::TipSmartUpload).into()
-        };
-        let mut smart_btn = Button::new("btn-smart")
+        let smart_btn = Button::new("btn-smart")
             .ghost()
             .small()
             .icon(icons::smart())
-            .tooltip(smart_tip)
+            .label(t(lang, Key::SmartUpload))
+            .tooltip(t(lang, Key::TipSmartUpload))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_open_smart_dialog(window, cx);
             }));
-        if !narrow {
-            smart_btn = smart_btn.label(t(lang, Key::SmartUpload));
-        }
 
         let watch_count = self.data.watch_count();
         let smart_indicator = (watch_count > 0).then(|| {
@@ -156,31 +127,6 @@ impl PeaDriveApp {
                 cx.notify();
             }));
 
-        let queue_btn = Button::new("btn-queue")
-            .ghost()
-            .small()
-            .icon(IconName::ArrowDown)
-            .label(format!("{} ({})", t(lang, Key::Transfers), task_count))
-            .selected(self.queue_open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.toggle_queue(cx);
-            }));
-
-        // Modal Cài đặt (cũng mở bằng Ctrl+, / Cmd+,).
-        let settings_tip: SharedString = if cfg!(target_os = "macos") {
-            t(lang, Key::TipSettings).replace("Ctrl+,", "⌘,").into()
-        } else {
-            t(lang, Key::TipSettings).into()
-        };
-        let settings_btn = Button::new("btn-settings")
-            .ghost()
-            .small()
-            .icon(IconName::Settings)
-            .tooltip(settings_tip)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.action_open_settings(window, cx);
-            }));
-
         h_flex()
             .h(px(48.))
             .w_full()
@@ -195,11 +141,9 @@ impl PeaDriveApp {
             .child(self.render_source_bar(pal, cx))
             .child(smart_btn)
             .children(smart_indicator)
-            .child(layout_btn)
             .child(lang_btn)
             .child(theme_btn)
-            .child(queue_btn)
-            .child(settings_btn)
+            .child(layout_btn)
             .into_any_element()
     }
 }

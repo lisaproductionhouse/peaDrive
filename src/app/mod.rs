@@ -475,7 +475,7 @@ impl Render for PeaDriveApp {
             .min_h_0()
             .w_full()
             .overflow_hidden()
-            .child(self.render_drive_pane(pal, cx));
+            .child(self.render_drive_pane(pal, window, cx));
         if dual {
             panes = panes
                 .child(div().w(px(1.)).h_full().flex_none().bg(pal.border))
@@ -499,7 +499,7 @@ impl Render for PeaDriveApp {
             .track_focus(&self.focus_handle)
             .bg(pal.bg)
             .text_color(pal.fg)
-            .child(self.render_header(pal, window, cx))
+            .child(self.render_header(pal, cx))
             .children(self.render_update_banner(pal, cx))
             .children(self.render_offline_banner(pal, cx))
             .child(

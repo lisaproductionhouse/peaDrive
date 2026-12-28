@@ -1,4 +1,4 @@
-//! Danh sách dùng chung cho cả hai khung: thanh công cụ danh sách (tìm kiếm, lọc, chọn nhanh),
+//! Danh sách dùng chung cho cả hai khung: thanh công cụ một hàng (thao tác, tìm kiếm, lọc, chọn nhanh),
 //! tiêu đề cột (bấm để sắp xếp), thân danh sách (danh sách ảo: chỉ dựng các dòng đang thấy),
 //! menu chuột phải và các màn hình rỗng. Logic chọn / sắp xếp nằm ở `app/select.rs`.
 
@@ -32,6 +32,10 @@ use crate::ui::widgets::{
     ClickHandler, action_button, check_box, empty_view, file_badge,
 };
 
+/// Bề rộng ô tìm kiếm trên thanh công cụ.
+const SEARCH_MIN_WIDTH: f32 = 120.0;
+const SEARCH_MAX_WIDTH: f32 = 260.0;
+
 impl PeaDriveApp {
     /// Hàm xử lý khi bấm một mắt xích của breadcrumb (nhảy tới thư mục sâu `depth`).
     pub(crate) fn crumb_handler(
@@ -45,21 +49,27 @@ impl PeaDriveApp {
         }))
     }
 
-    // ── Thanh công cụ danh sách ───────────────────────────────────────────
+    // ── Thanh công cụ ─────────────────────────────────────────────────────
 
-    /// Ô tìm kiếm + (lọc "Chỉ mục tôi sở hữu") + chọn theo danh sách `.txt`.
-    pub(crate) fn list_tools_bar(
+    /// Một hàng duy nhất: các thao tác `actions` bên trái; bên phải là ô tìm kiếm, lọc "mục sở hữu"
+    /// (khung Drive) và chọn theo danh sách `.txt`. `compact`: hai nút cuối chỉ còn icon.
+    pub(crate) fn pane_toolbar(
         &self,
         pal: Palette,
         kind: PaneKind,
+        actions: Vec<AnyElement>,
         has_rows: bool,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.lang;
-        let compact = self.layout.is_dual();
+        let search = Input::new(self.pane_search(kind))
+            .small()
+            .cleanable(true)
+            .prefix(Icon::new(IconName::Search).small());
 
         let mut bar = h_flex()
-            .h(px(38.))
+            .h(px(40.))
             .w_full()
             .flex_none()
             .px_3()
@@ -68,21 +78,23 @@ impl PeaDriveApp {
             .overflow_hidden()
             .border_b_1()
             .border_color(pal.border)
+            .children(actions)
+            // Ô tìm kiếm nhận chỗ còn lại (có giới hạn), dạt về bên phải.
             .child(
-                div().flex_1().min_w(px(120.)).max_w(px(320.)).child(
-                    Input::new(self.pane_search(kind))
-                        .small()
-                        .cleanable(true)
-                        .prefix(Icon::new(IconName::Search).small()),
-                ),
-            )
-            .child(div().flex_1());
+                h_flex()
+                    .flex_1()
+                    .min_w(px(SEARCH_MIN_WIDTH))
+                    .pl_2()
+                    .justify_end()
+                    .child(div().w_full().max_w(px(SEARCH_MAX_WIDTH)).child(search)),
+            );
 
         if kind == PaneKind::Drive {
             bar = bar.child(
                 action_button(
                     "tool-owned",
                     icons::owned_only(),
+                    t(lang, Key::OwnedShort),
                     t(lang, Key::OwnedOnly),
                     compact,
                     // "Được chia sẻ với tôi" toàn là mục của người khác: lọc này vô nghĩa.
@@ -99,6 +111,7 @@ impl PeaDriveApp {
             action_button(
                 "tool-import",
                 icons::import_list(),
+                t(lang, Key::ImportShort),
                 t(lang, Key::ImportList),
                 compact,
                 !has_rows,

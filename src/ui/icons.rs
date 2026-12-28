@@ -40,6 +40,7 @@ lucide_icons! {
     lock => Lock,
     paste => ClipboardPaste,
     // Hàng đợi
+    transfers => ArrowDownUp,
     pause => Pause,
     play => Play,
     retry => RotateCw,

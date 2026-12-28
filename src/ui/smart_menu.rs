@@ -15,6 +15,9 @@ use crate::i18n::{Key, smart_status, t};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::empty_state;
 
+/// Khoảng cách từ mép phải cửa sổ, để menu nằm ngay dưới chỉ báo "N thư mục" trên header.
+const SMART_MENU_RIGHT: f32 = 132.0;
+
 impl PeaDriveApp {
     pub(crate) fn render_smart_menu(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
@@ -124,7 +127,7 @@ impl PeaDriveApp {
             .id("smart-menu")
             .absolute()
             .top(px(52.))
-            .right(px(320.))
+            .right(px(SMART_MENU_RIGHT))
             .w(px(480.))
             .p_2()
             .gap_2()

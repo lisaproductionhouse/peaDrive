@@ -77,6 +77,7 @@ impl PeaDriveApp {
                     "q-pause-all",
                     icons::pause(),
                     t(lang, Key::PauseAll),
+                    t(lang, Key::PauseAll),
                     false,
                     counts.running + counts.queued == 0,
                 )
@@ -89,6 +90,7 @@ impl PeaDriveApp {
                     "q-resume-all",
                     icons::play(),
                     t(lang, Key::ResumeAll),
+                    t(lang, Key::ResumeAll),
                     false,
                     counts.paused == 0,
                 )
@@ -100,6 +102,7 @@ impl PeaDriveApp {
                 action_button(
                     "q-clear",
                     icons::eraser(),
+                    t(lang, Key::ClearFinished),
                     t(lang, Key::ClearFinished),
                     false,
                     counts.done + counts.canceled == 0,

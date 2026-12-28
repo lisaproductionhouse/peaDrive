@@ -42,14 +42,13 @@ impl PeaDriveApp {
                 .child(self.local_drives_view(pal, cx));
         } else {
             let rows = self.rows(kind, cx);
-            pane = pane.child(self.local_path_bar(pal, &rows, cx));
-            if !self.local_can_add() {
-                pane = pane.child(self.read_only_notice(pal));
-            }
+            let actions = self.local_actions(&rows, cx);
+            // Dải "chỉ đọc" nằm đáy khung (như thông báo của khung Drive) để hai khung thẳng hàng.
             pane = pane
-                .child(self.local_action_bar(pal, &rows, cx))
-                .child(self.list_tools_bar(pal, kind, !rows.is_empty(), cx))
-                .child(self.render_list(pal, kind, &rows, cx));
+                .child(self.local_path_bar(pal, &rows, cx))
+                .child(self.pane_toolbar(pal, kind, actions, !rows.is_empty(), true, cx))
+                .child(self.render_list(pal, kind, &rows, cx))
+                .children((!self.local_can_add()).then(|| self.read_only_notice(pal)));
         }
         pane
             // Thả các mục kéo từ khung Drive vào đây = tải xuống về thư mục đang mở.
@@ -165,7 +164,7 @@ impl PeaDriveApp {
             .gap_2()
             .items_center()
             .overflow_hidden()
-            .border_b_1()
+            .border_t_1()
             .border_color(pal.border)
             .bg(pal.warning.opacity(0.12))
             .text_xs()
@@ -179,8 +178,8 @@ impl PeaDriveApp {
             )
     }
 
-    /// Dòng 2: thao tác. Khung này chỉ tồn tại ở chế độ 2 cột nên luôn dùng nút gọn (icon + tooltip).
-    fn local_action_bar(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
+    /// Các nút thao tác. Khung này chỉ tồn tại ở chế độ 2 cột nên luôn dùng nút gọn (icon + tooltip).
+    fn local_actions(&self, rows: &[Row], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let lang = self.lang;
         let list = self.pane_list(PaneKind::Local);
         let selected: Vec<&Row> = rows.iter().filter(|r| list.selected.contains(&r.id)).collect();
@@ -189,53 +188,44 @@ impl PeaDriveApp {
         // Tải lên cần có thư mục Drive đích đang mở và cho phép ghi.
         let can_upload = !selected.is_empty() && self.drive_can_add();
 
-        h_flex()
-            .h(px(38.))
-            .w_full()
-            .flex_none()
-            .px_3()
-            .gap_1()
-            .items_center()
-            .overflow_hidden()
-            .border_b_1()
-            .border_color(pal.border)
-            .child(
-                action_button(
-                    "act-new",
-                    icons::new_folder(),
-                    t(lang, Key::NewFolder),
-                    true,
-                    !can_add,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.action_new_folder(PaneKind::Local, window, cx);
-                })),
+        vec![
+            action_button(
+                "act-new",
+                icons::new_folder(),
+                t(lang, Key::NewFolder),
+                t(lang, Key::NewFolder),
+                true,
+                !can_add,
             )
-            .child(
-                action_button(
-                    "act-rename",
-                    icons::rename(),
-                    t(lang, Key::Rename),
-                    true,
-                    !can_rename,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.action_rename(PaneKind::Local, window, cx);
-                })),
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_new_folder(PaneKind::Local, window, cx);
+            }))
+            .into_any_element(),
+            action_button(
+                "act-rename",
+                icons::rename(),
+                t(lang, Key::Rename),
+                t(lang, Key::Rename),
+                true,
+                !can_rename,
             )
-            .child(
-                action_button(
-                    "act-upload",
-                    icons::upload(),
-                    t(lang, Key::UploadToDrive),
-                    true,
-                    !can_upload,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.action_upload_local(window, cx);
-                })),
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_rename(PaneKind::Local, window, cx);
+            }))
+            .into_any_element(),
+            action_button(
+                "act-upload",
+                icons::upload(),
+                t(lang, Key::UploadToDrive),
+                t(lang, Key::UploadToDrive),
+                true,
+                !can_upload,
             )
-            .into_any_element()
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_upload_local(window, cx);
+            }))
+            .into_any_element(),
+        ]
     }
 
     /// Danh sách ổ đĩa kèm thanh dung lượng trống; bấm một ổ để mở.

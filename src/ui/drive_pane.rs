@@ -1,6 +1,6 @@
-//! Khung Google Drive: dòng đường dẫn, dải thông báo theo khu vực, thanh thao tác, thanh công cụ danh
-//! sách và danh sách (phần danh sách dùng chung nằm ở `file_list.rs`). Cụm chuyển nguồn "Drive của tôi |
-//! Link Drive" nằm trên header (`source_bar.rs`).
+//! Khung Google Drive: dòng đường dẫn, thanh công cụ một hàng và danh sách (phần dùng chung nằm ở
+//! `file_list.rs`), kèm dải thông báo theo khu vực (1 cột: trên thanh công cụ; 2 cột: đáy khung).
+//! Cụm chuyển nguồn "Drive của tôi | Link Drive" nằm trên header (`source_bar.rs`).
 
 use gpui_kit::component::{
     Disableable as _, Icon, IconName, Sizable as _,
@@ -19,9 +19,20 @@ use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{Crumb, action_button, breadcrumb, pane_title, progress_bar, v_divider};
 
+/// Cửa sổ 1 cột hẹp hơn mức này: "mục sở hữu" và "chọn từ .txt" chỉ còn icon để ô tìm kiếm đủ chỗ.
+const TOOL_LABELS_MIN_WIDTH: f32 = 1220.0;
+
 impl PeaDriveApp {
-    pub(crate) fn render_drive_pane(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_drive_pane(
+        &self,
+        pal: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let lang = self.lang;
+        let dual = self.layout.is_dual();
+        let compact_tools =
+            dual || window.viewport_size().width < px(TOOL_LABELS_MIN_WIDTH);
         let kind = PaneKind::Drive;
         let rows = self.rows(kind, cx);
 
@@ -37,17 +48,23 @@ impl PeaDriveApp {
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.set_active_pane(PaneKind::Drive, cx);
             }));
-        if self.layout.is_dual() {
+        if dual {
             let active = self.active_pane == PaneKind::Drive;
             pane = pane.child(pane_title(pal, t(lang, Key::PaneDrive), pal.blue, active));
         }
-        pane = pane.child(self.drive_path_bar(pal, &rows, cx));
-        if let Some(notice) = self.drive_notice(pal) {
-            pane = pane.child(notice);
-        }
-        pane.child(self.drive_action_bar(pal, &rows, cx))
-            .child(self.list_tools_bar(pal, kind, !rows.is_empty(), cx))
+        // 2 cột: dải thông báo xuống đáy khung để thanh công cụ và tiêu đề cột thẳng hàng với khung Máy tính.
+        let notice = self.drive_notice(pal);
+        let (notice_top, notice_bottom) = if dual {
+            (None, notice.map(|n| n.border_t_1()))
+        } else {
+            (notice.map(|n| n.border_b_1()), None)
+        };
+        let actions = self.drive_actions(pal, &rows, cx);
+        pane.child(self.drive_path_bar(pal, &rows, cx))
+            .children(notice_top)
+            .child(self.pane_toolbar(pal, kind, actions, !rows.is_empty(), compact_tools, cx))
             .child(self.render_list(pal, kind, &rows, cx))
+            .children(notice_bottom)
             // Thả vào vùng làm việc của Drive: tệp từ File Explorer / Finder, hoặc mục kéo từ khung Máy tính.
             .on_drop(cx.listener(|this, external: &ExternalPaths, window, cx| {
                 this.drop_external_files(external.paths().to_vec(), None, window, cx);
@@ -139,7 +156,7 @@ impl PeaDriveApp {
     }
 
     /// Dải thông báo theo khu vực: thời hạn của Thùng rác, dung lượng của Bộ nhớ.
-    fn drive_notice(&self, pal: Palette) -> Option<AnyElement> {
+    fn drive_notice(&self, pal: Palette) -> Option<Div> {
         if self.link_mode {
             return None;
         }
@@ -152,7 +169,6 @@ impl PeaDriveApp {
             .gap_2()
             .items_center()
             .overflow_hidden()
-            .border_b_1()
             .border_color(pal.border)
             .text_xs();
 
@@ -161,8 +177,7 @@ impl PeaDriveApp {
                 base.bg(pal.muted.opacity(0.3))
                     .text_color(pal.muted_fg)
                     .child(Icon::new(IconName::Info).xsmall())
-                    .child(div().min_w_0().truncate().child(t(lang, Key::TrashNotice)))
-                    .into_any_element(),
+                    .child(div().min_w_0().truncate().child(t(lang, Key::TrashNotice))),
             ),
             DriveArea::Storage => {
                 let account = self.data.active_account();
@@ -194,17 +209,16 @@ impl PeaDriveApp {
                                 .min_w_0()
                                 .truncate()
                                 .child(t(lang, Key::StorageNotice)),
-                        )
-                        .into_any_element(),
+                        ),
                 )
             }
             _ => None,
         }
     }
 
-    /// Dòng 2: thao tác trên mục đã chọn (link giống hệt Drive). Mục chỉ-xem => sửa / xóa / chia sẻ bị
+    /// Các nút thao tác trên mục đã chọn (link giống hệt Drive). Mục chỉ-xem => sửa / xóa / chia sẻ bị
     /// làm mờ; thùng rác chỉ còn Khôi phục / Xóa vĩnh viễn / Dọn sạch.
-    fn drive_action_bar(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> AnyElement {
+    fn drive_actions(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let lang = self.lang;
         let compact = self.layout.is_dual();
         let list = self.pane_list(PaneKind::Drive);
@@ -214,146 +228,136 @@ impl PeaDriveApp {
         // Tạo / tải lên: "Drive của tôi" hoặc link thư mục, ở thư mục có quyền sửa.
         let editable = self.drive_can_add();
 
-        let bar = h_flex()
-            .h(px(38.))
-            .w_full()
-            .flex_none()
-            .px_3()
-            .gap_1()
-            .items_center()
-            .overflow_hidden()
-            .border_b_1()
-            .border_color(pal.border);
-
-        let download = action_button(
-            "act-download",
-            icons::download(),
-            t(lang, Key::Download),
-            compact,
-            !has_selection,
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.action_download(window, cx);
-        }));
-
         if self.in_trash() {
             let has_trash = self.data.has_trash();
-            return bar
-                .child(
-                    action_button(
-                        "act-restore",
-                        icons::restore(),
-                        t(lang, Key::Restore),
-                        compact,
-                        !has_selection,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action_restore(window, cx);
-                    })),
+            return vec![
+                action_button(
+                    "act-restore",
+                    icons::restore(),
+                    t(lang, Key::Restore),
+                    t(lang, Key::Restore),
+                    compact,
+                    !has_selection,
                 )
-                .child(
-                    action_button(
-                        "act-delete",
-                        icons::delete_forever(),
-                        t(lang, Key::DeleteForever),
-                        compact,
-                        !has_selection,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action_delete_forever(window, cx);
-                    })),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.action_restore(window, cx);
+                }))
+                .into_any_element(),
+                action_button(
+                    "act-delete",
+                    icons::delete_forever(),
+                    t(lang, Key::DeleteForever),
+                    t(lang, Key::DeleteForever),
+                    compact,
+                    !has_selection,
                 )
-                .child(v_divider(pal))
-                .child(
-                    action_button(
-                        "act-empty",
-                        icons::trash(),
-                        t(lang, Key::EmptyTrash),
-                        compact,
-                        !has_trash,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action_empty_trash(window, cx);
-                    })),
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.action_delete_forever(window, cx);
+                }))
+                .into_any_element(),
+                v_divider(pal).into_any_element(),
+                action_button(
+                    "act-empty",
+                    icons::trash(),
+                    t(lang, Key::EmptyTrash),
+                    t(lang, Key::EmptyTrash),
+                    compact,
+                    !has_trash,
                 )
-                .into_any_element();
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.action_empty_trash(window, cx);
+                }))
+                .into_any_element(),
+            ];
         }
 
-        bar.child(
+        vec![
             action_button(
                 "act-new",
                 icons::new_folder(),
+                t(lang, Key::NewFolder),
                 t(lang, Key::NewFolder),
                 compact,
                 !editable,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_new_folder(PaneKind::Drive, window, cx);
-            })),
-        )
-        // Tải lên: hộp thoại chọn của hệ điều hành, cùng luồng với kéo-thả (xem `app/dnd.rs`).
-        .child(
+            }))
+            .into_any_element(),
+            // Tải lên: hộp thoại chọn của hệ điều hành, cùng luồng với kéo-thả (xem `app/dnd.rs`).
             action_button(
                 "act-upload",
                 icons::upload(),
+                t(lang, Key::Upload),
                 t(lang, Key::Upload),
                 compact,
                 !editable,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_upload(false, window, cx);
-            })),
-        )
-        .child(
+            }))
+            .into_any_element(),
             action_button(
                 "act-upload-folder",
                 icons::upload_folder(),
+                t(lang, Key::UploadFolderShort),
                 t(lang, Key::UploadFolder),
                 compact,
                 !editable,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_upload(true, window, cx);
-            })),
-        )
-        .child(v_divider(pal))
-        .child(download)
-        .child(
+            }))
+            .into_any_element(),
+            v_divider(pal).into_any_element(),
+            action_button(
+                "act-download",
+                icons::download(),
+                t(lang, Key::Download),
+                t(lang, Key::Download),
+                compact,
+                !has_selection,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action_download(window, cx);
+            }))
+            .into_any_element(),
             action_button(
                 "act-share",
                 icons::share_link(),
+                t(lang, Key::ShareShort),
                 t(lang, Key::Share),
                 compact,
                 !can_modify,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_share(window, cx);
-            })),
-        )
-        .child(
+            }))
+            .into_any_element(),
             action_button(
                 "act-rename",
                 icons::rename(),
+                t(lang, Key::Rename),
                 t(lang, Key::Rename),
                 compact,
                 !(can_modify && selected.len() == 1),
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_rename(PaneKind::Drive, window, cx);
-            })),
-        )
-        .child(
+            }))
+            .into_any_element(),
             action_button(
                 "act-trash",
                 icons::trash(),
+                t(lang, Key::TrashShort),
                 t(lang, Key::MoveToTrash),
                 compact,
                 !can_modify,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_trash(window, cx);
-            })),
-        )
-        .into_any_element()
+            }))
+            .into_any_element(),
+        ]
     }
 }
