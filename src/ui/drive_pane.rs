@@ -19,8 +19,10 @@ use crate::ui::icons;
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{Crumb, action_button, active_edge, breadcrumb, progress_bar, v_divider};
 
-/// Cửa sổ 1 cột hẹp hơn mức này: "mục sở hữu" và "chọn từ .txt" chỉ còn icon để ô tìm kiếm đủ chỗ.
-const TOOL_LABELS_MIN_WIDTH: f32 = 1220.0;
+/// Chế độ 1 cột: "mục sở hữu" và "chọn từ .txt" chỉ có nhãn từ bề rộng cửa sổ này và khi ô tìm kiếm đang
+/// thu gọn. Smart Upload giữ nhãn cả ở cửa sổ hẹp nhất, chỉ còn icon khi đang tìm kiếm mà thiếu chỗ.
+const TOOL_LABELS_MIN_WIDTH: f32 = 1260.0;
+const SMART_LABEL_SEARCHING_MIN_WIDTH: f32 = 1180.0;
 
 impl PeaDriveApp {
     pub(crate) fn render_drive_pane(
@@ -30,9 +32,11 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let dual = self.layout.is_dual();
-        let compact_tools =
-            dual || window.viewport_size().width < px(TOOL_LABELS_MIN_WIDTH);
         let kind = PaneKind::Drive;
+        let width = window.viewport_size().width;
+        let searching = self.search_is_open(kind, cx);
+        let compact_tools = dual || searching || width < px(TOOL_LABELS_MIN_WIDTH);
+        let compact_smart = searching && width < px(SMART_LABEL_SEARCHING_MIN_WIDTH);
         let rows = self.rows(kind, cx);
 
         // `id` riêng cho mỗi khung: id con (nút, ô tick...) chỉ cần duy nhất trong khung của nó.
@@ -57,7 +61,7 @@ impl PeaDriveApp {
         } else {
             (notice.map(|n| n.border_b_1()), None)
         };
-        let actions = self.drive_actions(pal, &rows, cx);
+        let actions = self.drive_actions(pal, &rows, compact_smart, cx);
         pane.child(self.drive_path_bar(pal, &rows, cx))
             .children(notice_top)
             .child(self.pane_toolbar(pal, kind, actions, !rows.is_empty(), compact_tools, cx))
@@ -216,7 +220,13 @@ impl PeaDriveApp {
 
     /// Các nút thao tác trên mục đã chọn (link giống hệt Drive). Mục chỉ-xem => sửa / xóa / chia sẻ bị
     /// làm mờ; thùng rác chỉ còn Khôi phục / Xóa vĩnh viễn / Dọn sạch.
-    fn drive_actions(&self, pal: Palette, rows: &[Row], cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn drive_actions(
+        &self,
+        pal: Palette,
+        rows: &[Row],
+        compact_smart: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let lang = self.lang;
         let compact = self.layout.is_dual();
         let list = self.pane_list(PaneKind::Drive);
@@ -269,7 +279,7 @@ impl PeaDriveApp {
             ];
         }
 
-        vec![
+        let mut actions = vec![
             action_button(
                 "act-new",
                 icons::new_folder(),
@@ -307,6 +317,26 @@ impl PeaDriveApp {
                 this.action_upload(true, window, cx);
             }))
             .into_any_element(),
+        ];
+        // 1 cột không có cột Máy tính nên Smart Upload đứng ngay sau "Tải thư mục"; thư mục đang mở được
+        // chọn sẵn làm nơi đến (đổi được trong modal).
+        if !self.layout.is_dual() {
+            actions.push(
+                action_button(
+                    "act-smart",
+                    icons::smart(),
+                    t(lang, Key::SmartUpload),
+                    t(lang, Key::SmartUpload),
+                    compact_smart,
+                    !editable,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.action_open_smart_dialog(window, cx);
+                }))
+                .into_any_element(),
+            );
+        }
+        actions.extend([
             v_divider(pal).into_any_element(),
             action_button(
                 "act-download",
@@ -356,6 +386,7 @@ impl PeaDriveApp {
                 this.action_trash(window, cx);
             }))
             .into_any_element(),
-        ]
+        ]);
+        actions
     }
 }

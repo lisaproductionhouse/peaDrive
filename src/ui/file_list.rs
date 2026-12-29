@@ -1,4 +1,4 @@
-//! Danh sách dùng chung cho cả hai khung: thanh công cụ một hàng (thao tác, tìm kiếm, lọc, chọn nhanh),
+//! Danh sách dùng chung cho cả hai khung: thanh công cụ một hàng (thao tác, icon tìm kiếm, lọc, chọn nhanh),
 //! tiêu đề cột (bấm để sắp xếp), thân danh sách (danh sách ảo: chỉ dựng các dòng đang thấy),
 //! menu chuột phải và các màn hình rỗng. Logic chọn / sắp xếp nằm ở `app/select.rs`.
 
@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::{
     Icon, IconName, Selectable as _, Sizable as _,
-    button::Button,
+    button::{Button, ButtonVariants as _},
     h_flex,
     input::Input,
     menu::{ContextMenuExt as _, PopupMenu},
@@ -51,8 +51,9 @@ impl PeaDriveApp {
 
     // ── Thanh công cụ ─────────────────────────────────────────────────────
 
-    /// Một hàng duy nhất: các thao tác `actions` bên trái; bên phải là ô tìm kiếm, lọc "mục sở hữu"
-    /// (khung Drive) và chọn theo danh sách `.txt`. `compact`: hai nút cuối chỉ còn icon.
+    /// Một hàng duy nhất: các thao tác `actions` bên trái; bên phải là tìm kiếm (icon kính lúp, bấm thì
+    /// mở ô nhập tại chỗ), lọc "mục sở hữu" (khung Drive) và chọn theo danh sách `.txt`.
+    /// `compact`: hai nút cuối chỉ còn icon.
     pub(crate) fn pane_toolbar(
         &self,
         pal: Palette,
@@ -63,10 +64,34 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let lang = self.lang;
-        let search = Input::new(self.pane_search(kind))
-            .small()
-            .cleanable(true)
-            .prefix(Icon::new(IconName::Search).small());
+        // Chỗ còn lại của hàng: icon kính lúp, hoặc ô nhập (có giới hạn bề rộng), dạt về bên phải.
+        let search_slot = if self.search_is_open(kind, cx) {
+            let search = Input::new(self.pane_search(kind))
+                .small()
+                .cleanable(true)
+                .prefix(Icon::new(IconName::Search).small());
+            h_flex()
+                .flex_1()
+                .min_w(px(SEARCH_MIN_WIDTH))
+                .pl_2()
+                .justify_end()
+                .child(div().w_full().max_w(px(SEARCH_MAX_WIDTH)).child(search))
+        } else {
+            let tip: SharedString = if cfg!(target_os = "macos") {
+                t(lang, Key::TipSearch).replace("Ctrl+", "⌘").into()
+            } else {
+                t(lang, Key::TipSearch).into()
+            };
+            let button = Button::new("tool-search")
+                .ghost()
+                .small()
+                .icon(icons::search())
+                .tooltip(tip)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_search(kind, window, cx);
+                }));
+            h_flex().flex_1().min_w_0().justify_end().child(button)
+        };
 
         let mut bar = h_flex()
             .h(px(40.))
@@ -79,15 +104,7 @@ impl PeaDriveApp {
             .border_b_1()
             .border_color(pal.border)
             .children(actions)
-            // Ô tìm kiếm nhận chỗ còn lại (có giới hạn), dạt về bên phải.
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w(px(SEARCH_MIN_WIDTH))
-                    .pl_2()
-                    .justify_end()
-                    .child(div().w_full().max_w(px(SEARCH_MAX_WIDTH)).child(search)),
-            );
+            .child(search_slot);
 
         if kind == PaneKind::Drive {
             bar = bar.child(

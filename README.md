@@ -45,11 +45,11 @@ src/
     ├── palette.rs   màu lấy từ theme (đổi Dark/Light là tự theo)
     ├── icons.rs     icon dùng trong app (một chỗ để đổi; thêm icon Lucide: một dòng trong `lucide_icons!`)
     ├── widgets.rs   check_box, progress_bar, file_badge, breadcrumb, action_button, empty_view, ...
-    ├── header.rs    thanh trên: tài khoản, chuyển nguồn, chỉ báo Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
+    ├── header.rs    thanh trên: avatar + tài khoản, chuyển nguồn, chỉ báo Smart Upload, ngôn ngữ, theme, nút 1 / 2 cột
     ├── source_bar.rs   cụm "Drive của tôi | Link Drive" + ô dán link trên thanh trên
-    ├── nav.rs       cột icon bên trái: 5 khu vực Drive; đáy cột là dung lượng, Hàng đợi, Cài đặt
+    ├── nav.rs       cột icon bên trái: 5 khu vực Drive; đáy cột là Hàng đợi, Cài đặt
     ├── file_list.rs    danh sách ảo dùng chung 2 khung: thanh công cụ, tiêu đề sắp xếp, dòng, menu chuột phải, trạng thái rỗng
-    ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác)
+    ├── drive_pane.rs   khung Google Drive (đường dẫn, dải thông báo, thao tác; Smart Upload ở chế độ 1 cột)
     ├── local_pane.rs   khung Máy tính (chế độ 2 cột): thao tác, Smart Upload, danh sách ổ đĩa
     ├── dialogs.rs      hộp thoại: nhập tên, xác nhận, chia sẻ link, chọn theo danh sách, phím tắt
     ├── account_menu.rs menu tài khoản (lớp phủ mở từ chip ở header)
@@ -62,7 +62,7 @@ src/
     ├── download_bar.rs thanh thư mục tải về (chế độ 1 cột)
     ├── queue_panel.rs  panel hàng đợi (đóng/mở)
     ├── coffee.rs       hộp thoại mã QR + thông tin chuyển khoản
-    └── status_bar.rs   thanh trạng thái đáy
+    └── status_bar.rs   thanh trạng thái đáy: dung lượng Drive, tốc độ, số tác vụ đang chạy, phím tắt, mời cà phê
 ```
 
 ## Phím tắt
@@ -87,9 +87,20 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Avatar, dung lượng ở thanh trạng thái, tìm kiếm thu gọn, Smart Upload ở 1 cột**
+- Đầu trái thanh trên có avatar tròn của tài khoản đang đăng nhập, thẳng trục với cột icon; bấm avatar hoặc email để
+  mở menu tài khoản. Dữ liệu giả chưa có ảnh nên avatar là chữ cái đầu trên nền màu (`account_avatar`).
+- Dung lượng Drive chuyển từ đáy cột trái xuống đầu thanh trạng thái, gọn một dòng "14,4 / 15,0 GB" + vạch mảnh
+  (vàng khi trên 75%, đỏ khi trên 90%).
+- Ô tìm kiếm mặc định thu gọn thành icon kính lúp ở mọi khung. Bấm icon (hoặc Ctrl+F) để mở ô và gõ ngay. Ô trống tự
+  thu lại khi bấm ra chỗ khác trong cửa sổ, còn chuyển sang ứng dụng khác thì vẫn giữ. Esc xóa từ khóa và thu ô.
+- Chế độ 1 cột có nút Smart Upload ngay sau "Tải thư mục".
+- Modal Smart Upload có ô chọn **thư mục đích** (gõ để lọc), chọn sẵn thư mục đang mở và đổi được sang thư mục khác
+  có quyền sửa. Nơi đến trong menu theo dõi đổi theo ngôn ngữ đang chọn.
+
 **Smart Upload vào cột Máy tính, bỏ hàng nhãn cột**
 - Nút Smart Upload chuyển từ thanh trên vào thanh công cụ cột Máy tính, thứ tự: Thư mục mới, Tải lên, Smart Upload,
-  Đổi tên. Vì cột này chỉ có ở chế độ 2 cột nên chế độ 1 cột không còn nút mở Smart Upload.
+  Đổi tên.
 - Chỉ báo "N thư mục" vẫn ở thanh trên (chỉ hiện khi đang theo dõi), để chế độ 1 cột còn xem, dừng và thêm được.
 - Bỏ hàng nhãn "Google Drive" / "Máy tính" ở đầu 2 cột. Cột đang nhận phím tắt có vạch tím mảnh ở mép trên
   (`active_edge` trong `src/ui/widgets.rs`).
@@ -97,12 +108,13 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 **Cột icon bên trái, thanh công cụ một hàng**
 - Thanh trên: tài khoản ở đầu trái, ngay sau là "Drive của tôi | Link Drive"; nút đổi 1 cột / 2 cột ở góc phải.
   Email tài khoản hiện đầy đủ ở mọi bề rộng cửa sổ.
-- Cột trái thành cột icon (rê chuột xem tên): 5 khu vực Drive; đáy cột là dung lượng tài khoản, Hàng đợi (kèm số tác
-  vụ chưa kết thúc) và Cài đặt.
+- Cột trái thành cột icon (rê chuột xem tên): 5 khu vực Drive; đáy cột là Hàng đợi (kèm số tác vụ chưa kết thúc) và
+  Cài đặt.
 - Thanh công cụ của mỗi khung gộp còn một hàng: nút thao tác, ô tìm kiếm, rồi "Mục sở hữu" và "Chọn từ .txt" (khung
   Drive). Thanh này dùng nhãn ngắn; menu chuột phải, hộp thoại và tooltip giữ tên đầy đủ.
-- Nút thu về icon khi chật: 2 cột thì mọi nút; 1 cột với cửa sổ hẹp hơn 1220 px thì riêng "Mục sở hữu" và
-  "Chọn từ .txt" (`TOOL_LABELS_MIN_WIDTH` trong `src/ui/drive_pane.rs`).
+- Nút thu về icon khi chật: 2 cột thì mọi nút. 1 cột thì "Mục sở hữu" và "Chọn từ .txt" thu về icon khi cửa sổ hẹp
+  hơn 1260 px hoặc đang mở ô tìm kiếm; Smart Upload chỉ thu khi đang mở ô tìm kiếm ở cửa sổ hẹp hơn 1180 px (hai
+  hằng số ở đầu `src/ui/drive_pane.rs`).
 - Ở chế độ 2 cột, dải thông báo (Thùng rác, Bộ nhớ, thư mục máy tính chỉ đọc) nằm ở đáy khung nên hai danh sách
   thẳng hàng. Chế độ 1 cột, dải Thùng rác / Bộ nhớ vẫn ở phía trên.
 
@@ -171,9 +183,12 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 - **Màn hình khóa** khi có cờ bắt buộc cập nhật: phủ kín cửa sổ, chặn chuột và phím tắt, chỉ còn nút "Cập nhật ngay".
 
 **Phần 6 - Smart Upload**
-- Nút "Smart Upload" (thanh công cụ cột Máy tính) mở modal cấu hình: chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành),
-  bật / tắt **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
-  **đuôi tùy ý** (ví dụ `.braw, .r3d`). Dòng cuối cho biết nơi đến trên Drive: thư mục đang mở trong "Drive của tôi".
+- Nút "Smart Upload" (thanh công cụ cột Máy tính; ở chế độ 1 cột là ngay sau "Tải thư mục") mở modal cấu hình:
+  chọn **thư mục nguồn** (hộp thoại chọn thư mục của hệ điều hành), **thư mục đích** trên Drive, bật / tắt
+  **định dạng** bằng chip (Video: MP4, MOV, MXF, AVI; Ảnh: ARW, CR2, CR3, NEF, DNG, JPG, PNG) và ô nhập
+  **đuôi tùy ý** (ví dụ `.braw, .r3d`).
+- Thư mục đích chọn sẵn thư mục đang mở (trong "Drive của tôi", "Được chia sẻ với tôi" hoặc link có quyền sửa); nơi
+  đang mở không nhận tệp thì lấy thư mục đang mở trong "Drive của tôi". Danh sách gồm mọi thư mục có quyền sửa, gõ để lọc.
 - Kiểm tra khi bấm "Bắt đầu theo dõi": chưa chọn thư mục, chưa chọn định dạng, hoặc thư mục đã được theo dõi
   => báo lỗi và giữ modal mở.
 - Khi có thư mục đang theo dõi, header hiện chỉ báo xanh "N thư mục". Bấm mở menu: đường dẫn (rê chuột xem đủ),

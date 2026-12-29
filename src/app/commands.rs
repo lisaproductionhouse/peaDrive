@@ -162,8 +162,7 @@ impl PeaDriveApp {
         if kind == PaneKind::Local && self.local_show_drives {
             return;
         }
-        let input = self.pane_search(kind).clone();
-        input.update(cx, |input, cx| input.focus(window, cx));
+        self.open_search(kind, window, cx);
     }
 
     fn switch_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {

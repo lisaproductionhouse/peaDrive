@@ -156,6 +156,8 @@ pub struct ListState {
     pub scroll: UniformListScrollHandle,
     /// Các dòng đã lọc + sắp xếp ở lần dựng gần nhất (xem `PeaDriveApp::rows`).
     pub cache: RefCell<Option<(RowsKey, Rc<Vec<Row>>)>>,
+    /// Ô tìm kiếm đang mở? Mặc định thu gọn thành icon kính lúp.
+    pub search_open: bool,
 }
 
 /// Mọi thứ quyết định danh sách dòng của một khung: khóa đổi thì dựng lại danh sách.

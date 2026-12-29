@@ -8,6 +8,6 @@ mod models;
 
 pub use mock::{MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME};
 pub use models::{
-    Direction, DriveItem, ItemKind, LinkSession, LocalEntry, NetError, Owner, SmartConfig,
+    Direction, DriveItem, ItemKind, LinkSession, LocalEntry, NetError, Owner, SmartConfig, SmartDest, DestRoot,
     TaskStatus, TransferTask,
 };

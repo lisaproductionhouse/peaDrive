@@ -1,4 +1,4 @@
-//! Thanh trạng thái đáy: tốc độ tổng, phiên bản và chấm kết nối (luôn ở ngoài cùng bên phải).
+//! Thanh trạng thái đáy: dung lượng Drive, tốc độ tổng, phiên bản và chấm kết nối (ngoài cùng bên phải).
 //! Kèm dải "mất kết nối" hiện dưới header.
 
 use gpui_kit::component::{
@@ -11,11 +11,12 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::format::{app_version, format_speed};
+use crate::format::{app_version, format_size, format_speed, format_usage};
 use crate::i18n::{Key, net_error, queue_summary, t, tf};
-use crate::state::{Connection, UpdateState};
+use crate::state::{Connection, DriveArea, UpdateState};
 use crate::ui::icons;
 use crate::ui::palette::Palette;
+use crate::ui::widgets::{progress_bar, v_divider};
 
 impl PeaDriveApp {
     /// Mất kết nối: nói rõ chuyện gì đang xảy ra và cho thử lại.
@@ -184,6 +185,8 @@ impl PeaDriveApp {
             .border_color(pal.border)
             .text_xs()
             .text_color(pal.muted_fg)
+            .child(self.render_quota(pal))
+            .child(v_divider(pal))
             .child(transfers)
             .children(scanning)
             .child(div().flex_1())
@@ -192,5 +195,40 @@ impl PeaDriveApp {
             .child(version)
             .child(dot)
             .into_any_element()
+    }
+
+    /// Dung lượng Drive của tài khoản đang dùng, gọn một dòng: "14,4 / 15,0 GB" + vạch mảnh.
+    fn render_quota(&self, pal: Palette) -> Stateful<Div> {
+        let lang = self.lang;
+        let account = self.data.active_account();
+        let fraction = if account.quota_total == 0 {
+            0.0
+        } else {
+            account.quota_used as f32 / account.quota_total as f32
+        };
+        let color = if fraction > 0.9 {
+            pal.danger
+        } else if fraction > 0.75 {
+            pal.warning
+        } else {
+            pal.primary
+        };
+        let tip: SharedString = format!(
+            "{}: {} / {}",
+            t(lang, DriveArea::Storage.label_key()),
+            format_size(account.quota_used, lang),
+            format_size(account.quota_total, lang)
+        )
+        .into();
+
+        h_flex()
+            .id("status-quota")
+            .flex_none()
+            .gap_2()
+            .items_center()
+            .whitespace_nowrap()
+            .child(format_usage(account.quota_used, account.quota_total, lang))
+            .child(progress_bar(pal, fraction, color).w(px(56.)).h(px(3.)).flex_none())
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     }
 }

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::models::{
     Access, Account, Direction, DriveItem, ItemKind, LinkSession, LinkTarget, LocalEntry,
-    LocalVolume, NetError, Owner, QueueCounts, SmartWatch, TaskStatus, TransferTask, ext_of,
+    LocalVolume, NetError, Owner, QueueCounts, SmartDest, SmartWatch, TaskStatus, TransferTask, ext_of,
 };
 use crate::state::DriveArea;
 
@@ -857,12 +857,48 @@ impl MockData {
 
     // ── Smart Upload ──────────────────────────────────────────────────────
 
+    /// Mọi thư mục có quyền sửa trong "Drive của tôi" (`mine`) hoặc "Được chia sẻ với tôi", xếp theo cây
+    /// (tên A→Z ở mỗi cấp). Mỗi phần tử: (id, tên các thư mục từ gốc tới nó).
+    pub fn writable_folders(&self, mine: bool) -> Vec<(u32, Vec<String>)> {
+        let mut children: HashMap<Option<u32>, Vec<&DriveItem>> = HashMap::new();
+        for item in self
+            .drive_items
+            .iter()
+            .filter(|i| i.kind.is_folder() && !i.trashed)
+        {
+            children.entry(item.parent).or_default().push(item);
+        }
+        // Ngăn xếp lấy từ cuối nên sắp xếp ngược để ra đúng thứ tự A→Z.
+        for list in children.values_mut() {
+            list.sort_by_cached_key(|item| std::cmp::Reverse(item.name.to_lowercase()));
+        }
+        let mut stack: Vec<(&DriveItem, Vec<String>)> = children
+            .get(&None)
+            .into_iter()
+            .flatten()
+            .filter(|item| item.owner.is_me() == mine)
+            .map(|item| (*item, vec![item.name.clone()]))
+            .collect();
+        let mut folders = Vec::new();
+        while let Some((folder, names)) = stack.pop() {
+            for child in children.get(&Some(folder.id)).into_iter().flatten() {
+                let mut path = names.clone();
+                path.push(child.name.clone());
+                stack.push((*child, path));
+            }
+            if folder.access.can_modify() {
+                folders.push((folder.id, names));
+            }
+        }
+        folders
+    }
+
     pub fn watch_count(&self) -> usize {
         self.watches.len()
     }
 
     /// Thêm một thư mục theo dõi. `false` nếu thư mục đó đã được theo dõi.
-    pub fn add_watch(&mut self, path: String, kinds: Vec<String>, dest_label: String) -> bool {
+    pub fn add_watch(&mut self, path: String, kinds: Vec<String>, dest: SmartDest) -> bool {
         if self
             .watches
             .iter()
@@ -876,7 +912,7 @@ impl MockData {
             id,
             path,
             kinds,
-            dest_label,
+            dest,
             account,
             running: true,
             detected: 0,
@@ -1347,10 +1383,23 @@ mod tests {
     }
 
     #[test]
+    fn writable_folders_lists_live_editable_folders_with_their_paths() {
+        let data = MockData::new();
+        let mine = data.writable_folders(true);
+        let current = START_DRIVE_PATH[START_DRIVE_PATH.len() - 1];
+        let (_, names) = mine.iter().find(|(id, _)| *id == current).unwrap();
+        assert_eq!(names.len(), START_DRIVE_PATH.len());
+        for (id, _) in mine.iter().chain(data.writable_folders(false).iter()) {
+            let item = data.drive_item(*id).unwrap();
+            assert!(item.kind.is_folder() && !item.trashed && item.access.can_modify());
+        }
+    }
+
+    #[test]
     fn removing_an_account_drops_its_watches_and_tasks() {
         let mut data = MockData::new();
         let email = data.active_account().email.clone();
-        assert!(data.add_watch("D:/Cam".into(), vec!["MP4".into()], "Drive".into()));
+        assert!(data.add_watch("D:/Cam".into(), vec!["MP4".into()], SmartDest::default()));
         assert!(data.remove_account(0));
         assert_eq!(data.watch_count(), 0);
         assert!(data.tasks.iter().all(|t| t.account != email));

@@ -187,14 +187,27 @@ impl PeaDriveApp {
         });
         // Gõ chữ -> vẽ lại để lọc danh sách ngay.
         cx.observe(&input, |_this, _input, cx| cx.notify()).detach();
-        // Từ khóa đổi thì cuộn danh sách về đầu.
-        cx.subscribe(&input, move |this, _input, event: &InputEvent, _cx| {
-            if matches!(event, InputEvent::Change) {
-                this.pane_list(kind)
+        cx.subscribe_in(
+            &input,
+            window,
+            move |this, input, event: &InputEvent, window, cx| match event {
+                // Từ khóa đổi thì cuộn danh sách về đầu.
+                InputEvent::Change => this
+                    .pane_list(kind)
                     .scroll
-                    .scroll_to_item(0, ScrollStrategy::Top);
-            }
-        })
+                    .scroll_to_item(0, ScrollStrategy::Top),
+                // Rời ô khi chưa gõ gì thì thu về icon kính lúp. Chuyển sang cửa sổ khác (ví dụ để chép
+                // tên tệp) không tính là rời ô; bấm nút trên thanh công cụ cũng vậy, vì nút không lấy
+                // tiêu điểm nên các nút không xê dịch giữa lúc bấm.
+                InputEvent::Blur
+                    if window.is_window_active() && input.read(cx).value().is_empty() =>
+                {
+                    this.pane_list_mut(kind).search_open = false;
+                    cx.notify();
+                }
+                _ => {}
+            },
+        )
         .detach();
         input
     }
@@ -231,6 +244,13 @@ impl PeaDriveApp {
         let drive_text = self.drive_search.read(cx).value().to_string();
         let local_text = self.local_search.read(cx).value().to_string();
         let link_text = self.link_input.read(cx).value().to_string();
+        // Ô cũ sắp bị thay: trả tiêu điểm trước (để phím tắt còn nhận), ô chưa gõ gì thì thu lại.
+        for kind in [PaneKind::Drive, PaneKind::Local] {
+            self.release_focus(&self.pane_search(kind).clone(), window, cx);
+            if self.search_query(kind, cx).is_empty() {
+                self.pane_list_mut(kind).search_open = false;
+            }
+        }
         self.drive_search =
             Self::make_search_input(window, cx, self.lang, drive_text, PaneKind::Drive);
         self.local_search =
@@ -248,17 +268,36 @@ impl PeaDriveApp {
         self._link_sub = subscription;
     }
 
-    /// Xóa nội dung ô tìm kiếm của một khung (khi đổi thư mục).
+    /// Ô tìm kiếm của khung đang hiện (thay cho icon kính lúp)?
+    pub(crate) fn search_is_open(&self, kind: PaneKind, cx: &App) -> bool {
+        self.pane_list(kind).search_open || !self.search_query(kind, cx).is_empty()
+    }
+
+    /// Bấm icon kính lúp hoặc Ctrl/Cmd+F: mở ô tìm kiếm và đặt con trỏ vào đó.
+    pub(crate) fn open_search(
+        &mut self,
+        kind: PaneKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pane_list_mut(kind).search_open = true;
+        let input = self.pane_search(kind).clone();
+        input.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+    }
+
+    /// Xóa nội dung ô tìm kiếm của một khung và thu nó lại (khi đổi thư mục, nhấn Esc).
     pub(crate) fn reset_search(
         &mut self,
         kind: PaneKind,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pane_list_mut(kind).search_open = false;
+        self.release_focus(&self.pane_search(kind).clone(), window, cx);
         if self.search_query(kind, cx).is_empty() {
             return;
         }
-        self.release_focus(&self.pane_search(kind).clone(), window, cx);
         let input = Self::make_search_input(window, cx, self.lang, String::new(), kind);
         match kind {
             PaneKind::Drive => self.drive_search = input,

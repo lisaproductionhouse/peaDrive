@@ -188,8 +188,8 @@ pub struct SmartWatch {
     pub path: String,
     /// Đuôi tệp được theo dõi, viết hoa (MP4, ARW...).
     pub kinds: Vec<String>,
-    /// Nơi đến trên Drive, dạng "Drive của tôi › Footage 2026".
-    pub dest_label: String,
+    /// Thư mục Drive nhận tệp.
+    pub dest: SmartDest,
     /// Email tài khoản đã bật theo dõi (các tác vụ tải lên dùng tài khoản này).
     pub account: String,
     pub running: bool,
@@ -202,6 +202,26 @@ pub struct SmartWatch {
     pub next_in: f32,
 }
 
+/// Gốc của đường dẫn đích Smart Upload (để dịch tên gốc theo ngôn ngữ đang chọn).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DestRoot {
+    #[default]
+    MyDrive,
+    Shared,
+    /// Thư mục trong Link Drive: `names` bắt đầu bằng thư mục gốc của link.
+    Link,
+}
+
+/// Thư mục Drive nhận tệp của Smart Upload. Mặc định: gốc "Drive của tôi".
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct SmartDest {
+    /// `None` = gốc "Drive của tôi".
+    pub folder: Option<u32>,
+    pub root: DestRoot,
+    /// Tên các thư mục từ gốc tới đích (rỗng = chính gốc).
+    pub names: Vec<String>,
+}
+
 /// Cấu hình người dùng chọn trong modal Smart Upload.
 #[derive(Clone, Debug)]
 pub struct SmartConfig {
@@ -209,6 +229,8 @@ pub struct SmartConfig {
     pub source: Option<String>,
     /// Các đuôi tệp đã chọn (chuẩn hóa, viết hoa, không trùng).
     pub kinds: Vec<String>,
+    /// Thư mục Drive nhận tệp.
+    pub dest: SmartDest,
 }
 
 /// Link Drive đã nhận dạng được, chưa tải nội dung.

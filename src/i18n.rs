@@ -3,7 +3,7 @@
 //! Thêm chuỗi mới: thêm một biến thể vào `Key`, rồi thêm một dòng vào `t()`.
 //! `match` bắt buộc đầy đủ nên compiler sẽ báo lỗi nếu quên mất một dòng.
 
-use crate::data::NetError;
+use crate::data::{DestRoot, NetError, SmartDest};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Lang {
@@ -63,6 +63,7 @@ pub enum Key {
     TipThemeToDark,
     TipThemeToLight,
     TipSettings,
+    TipSearch,
     // Khung làm việc
     Back,
     SearchPlaceholder,
@@ -188,6 +189,8 @@ pub enum Key {
     SmartDesc,
     SmartSource,
     SmartNoSource,
+    SmartDestLabel,
+    SmartNoMatch,
     SmartChoose,
     SmartFormats,
     SmartVideo,
@@ -320,6 +323,7 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         // ── Khung làm việc ───────────────────────────────────────────
         Key::Back => ["Back", "Quay lại", "返回"],
         Key::SearchPlaceholder => ["Search", "Tìm kiếm", "搜索"],
+        Key::TipSearch => ["Search (Ctrl+F)", "Tìm kiếm (Ctrl+F)", "搜索 (Ctrl+F)"],
         Key::ColName => ["Name", "Tên", "名称"],
         Key::ColModified => ["Modified", "Ngày sửa", "修改日期"],
         Key::ColSize => ["Size", "Dung lượng", "大小"],
@@ -601,6 +605,12 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "peaDrive theo dõi một thư mục trên máy và tự động tải lên các tệp mới đúng định dạng bạn chọn.",
             "peaDrive 会监视本机上的文件夹，并自动上传符合所选格式的新文件。",
         ],
+        Key::SmartDestLabel => [
+            "Destination folder (on Drive)",
+            "Thư mục đích (trên Drive)",
+            "目标文件夹（云端硬盘）",
+        ],
+        Key::SmartNoMatch => ["No matching folder", "Không có thư mục khớp", "没有匹配的文件夹"],
         Key::SmartSource => [
             "Source folder (on this computer)",
             "Thư mục nguồn (trên máy)",
@@ -1001,13 +1011,17 @@ pub fn eta_left(lang: Lang, eta: &str) -> String {
     }
 }
 
-/// "Đích: Drive của tôi › Footage 2026"
-pub fn smart_dest(lang: Lang, dest: &str) -> String {
-    match lang {
-        Lang::En => format!("Destination: {dest}"),
-        Lang::Vi => format!("Đích: {dest}"),
-        Lang::Zh => format!("目标：{dest}"),
-    }
+/// "Drive của tôi › Footage 2026 › Hanoi Shoot" theo ngôn ngữ đang chọn.
+pub fn smart_dest_label(lang: Lang, dest: &SmartDest) -> String {
+    let root = match dest.root {
+        DestRoot::MyDrive => Some(t(lang, Key::NavMyDrive)),
+        DestRoot::Shared => Some(t(lang, Key::NavShared)),
+        DestRoot::Link => None,
+    };
+    root.into_iter()
+        .chain(dest.names.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" › ")
 }
 
 /// Chữ trên chỉ báo ở header: "2 thư mục".

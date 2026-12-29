@@ -1,6 +1,7 @@
-//! Thanh header: tài khoản và cụm chuyển nguồn Drive (`source_bar.rs`) bên trái; chỉ báo Smart Upload,
-//! ngôn ngữ, giao diện và nút 1 cột / 2 cột bên phải. Không có logo: thanh tiêu đề của cửa sổ đã có icon.
-//! Nút mở Smart Upload nằm ở thanh công cụ của cột Máy tính (`local_pane.rs`).
+//! Thanh header: avatar + email tài khoản và cụm chuyển nguồn Drive (`source_bar.rs`) bên trái; chỉ báo
+//! Smart Upload, ngôn ngữ, giao diện và nút 1 cột / 2 cột bên phải. Không có logo: thanh tiêu đề của cửa
+//! sổ đã có icon. Avatar nằm thẳng trục icon của rail trái.
+//! Nút mở Smart Upload nằm ở thanh công cụ: cột Máy tính (2 cột) hoặc Drive (1 cột).
 
 use gpui_kit::component::{
     IconName, Selectable as _, Sizable as _, Theme, ThemeMode,
@@ -12,20 +13,39 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::i18n::{Key, smart_chip, t};
+use crate::ui::nav::RAIL_WIDTH;
 use crate::ui::palette::Palette;
+use crate::ui::widgets::account_avatar;
+
+/// Đường kính avatar trên header.
+const AVATAR_SIZE: f32 = 30.0;
 
 impl PeaDriveApp {
     pub(crate) fn render_header(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
         let dual = self.layout.is_dual();
-        let email = self.data.active_account().email.clone();
+        let account = self.data.active_account();
+        let email = account.email.clone();
+        let name: SharedString = account.name.clone().into();
 
-        // Bấm chip: mở menu chuyển / thêm / gỡ tài khoản (xem `account_menu.rs`).
+        // Avatar của tài khoản đang đăng nhập. Dữ liệu mock chưa có ảnh nên hiện chữ cái đầu; bản thật
+        // thay bằng ảnh hồ sơ Google.
+        let avatar = div()
+            .id("btn-avatar")
+            .flex_none()
+            .rounded_full()
+            .cursor_pointer()
+            .child(account_avatar(pal, &account.name, account.id, AVATAR_SIZE))
+            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_account_menu(cx);
+            }));
+
+        // Bấm avatar hoặc email: mở menu chuyển / thêm / gỡ tài khoản (xem `account_menu.rs`).
         let account_btn = Button::new("btn-account")
             .ghost()
             .small()
             .max_w(px(260.))
-            .icon(IconName::CircleUser)
             .label(email)
             .dropdown_caret(true)
             .selected(self.account_menu_open)
@@ -121,13 +141,15 @@ impl PeaDriveApp {
             .h(px(48.))
             .w_full()
             .flex_none()
-            .px_3()
+            // Lề trái đặt tâm avatar trùng tâm icon của rail (rail có viền phải 1px).
+            .pl(px((RAIL_WIDTH - 1.0 - AVATAR_SIZE) / 2.0))
+            .pr_3()
             .gap_2()
             .items_center()
             .bg(pal.sidebar)
             .border_b_1()
             .border_color(pal.border)
-            .child(account_btn)
+            .child(h_flex().flex_none().gap_1().items_center().child(avatar).child(account_btn))
             .child(self.render_source_bar(pal, cx))
             .children(smart_indicator)
             .child(lang_btn)

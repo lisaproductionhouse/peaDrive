@@ -5,7 +5,7 @@ use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
 use super::PeaDriveApp;
-use crate::data::SmartConfig;
+use crate::data::{DestRoot, SmartConfig, SmartDest};
 use crate::i18n::{Key, smart_started, smart_stopped, t};
 
 impl PeaDriveApp {
@@ -17,16 +17,45 @@ impl PeaDriveApp {
         cx.notify();
     }
 
-    /// Nơi đến trên Drive của các tệp Smart Upload: thư mục đang mở trong "Drive của tôi",
-    /// ví dụ "Drive của tôi › Footage 2026 › Hanoi Shoot".
-    pub(crate) fn my_drive_dest_label(&self) -> String {
-        let mut parts = vec![t(self.lang, Key::NavMyDrive).to_string()];
-        for id in &self.my_path {
-            if let Some(item) = self.data.drive_item(*id) {
-                parts.push(item.name.clone());
-            }
+    /// Các nơi đến chọn được trong modal Smart Upload, kèm vị trí chọn sẵn: thư mục đang mở (nếu tải
+    /// lên được vào đó), không thì thư mục đang mở trong "Drive của tôi".
+    pub(crate) fn smart_dest_choices(&self) -> (Vec<SmartDest>, usize) {
+        let mut choices = vec![SmartDest::default()];
+        for (mine, root) in [(true, DestRoot::MyDrive), (false, DestRoot::Shared)] {
+            choices.extend(
+                self.data
+                    .writable_folders(mine)
+                    .into_iter()
+                    .map(|(id, names)| SmartDest {
+                        folder: Some(id),
+                        root,
+                        names,
+                    }),
+            );
         }
-        parts.join(" › ")
+        let editable = self.drive_can_add();
+        let current = if editable {
+            self.drive_folder()
+        } else {
+            self.my_path.last().copied()
+        };
+        if let Some(ix) = choices.iter().position(|d| d.folder == current) {
+            return (choices, ix);
+        }
+        // Thư mục trong link không thuộc hai cây trên: đưa lên đầu danh sách.
+        if let Some(link) = self.active_link().filter(|_| editable) {
+            let names = std::iter::once(link.root)
+                .chain(link.path.iter().copied())
+                .filter_map(|id| self.data.drive_item(id).map(|item| item.name.clone()))
+                .collect();
+            let dest = SmartDest {
+                folder: current,
+                root: DestRoot::Link,
+                names,
+            };
+            choices.insert(0, dest);
+        }
+        (choices, 0)
     }
 
     /// Bấm "Bắt đầu theo dõi" trong modal. Trả về `false` (giữ modal mở) nếu cấu hình chưa hợp lệ.
@@ -45,8 +74,7 @@ impl PeaDriveApp {
             window.push_notification(Notification::warning(t(lang, Key::ErrNoFormat)), cx);
             return false;
         }
-        let dest = self.my_drive_dest_label();
-        if !self.data.add_watch(source.clone(), config.kinds, dest) {
+        if !self.data.add_watch(source.clone(), config.kinds, config.dest) {
             window.push_notification(Notification::warning(t(lang, Key::ErrAlreadyWatching)), cx);
             return false;
         }

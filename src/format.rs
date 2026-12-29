@@ -22,6 +22,16 @@ pub fn format_size(bytes: u64, lang: Lang) -> String {
     }
 }
 
+/// `14,4 / 15,0 GB`; hai số khác đơn vị thì ghi đủ, ví dụ `512,0 MB / 15,0 GB`.
+pub fn format_usage(used: u64, total: u64, lang: Lang) -> String {
+    let used = format_size(used, lang);
+    let total = format_size(total, lang);
+    match (used.rsplit_once(' '), total.rsplit_once(' ')) {
+        (Some((number, unit)), Some((_, other))) if unit == other => format!("{number} / {total}"),
+        _ => format!("{used} / {total}"),
+    }
+}
+
 /// `18,4 MB/s`
 pub fn format_speed(bytes_per_sec: u64, lang: Lang) -> String {
     format!("{}/s", format_size(bytes_per_sec, lang))
@@ -46,5 +56,18 @@ pub fn format_eta(seconds: u64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_shares_the_unit_only_when_both_sides_match() {
+        let gb = 1024u64 * 1024 * 1024;
+        assert_eq!(format_usage(14 * gb, 15 * gb, Lang::Vi), "14,0 / 15,0 GB");
+        assert_eq!(format_usage(512 * 1024 * 1024, 15 * gb, Lang::En), "512.0 MB / 15.0 GB");
+        assert_eq!(format_usage(0, 15 * gb, Lang::Vi), "0 B / 15,0 GB");
     }
 }

@@ -36,6 +36,7 @@ lucide_icons! {
     restore => RotateCcw,
     // Máy tính
     drives => HardDrive,
+    search => Search,
     // Chế độ Link
     lock => Lock,
     paste => ClipboardPaste,

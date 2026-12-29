@@ -11,7 +11,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::i18n::{Key, smart_status, t};
+use crate::i18n::{Key, smart_dest_label, smart_status, t};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::empty_state;
 
@@ -31,6 +31,7 @@ impl PeaDriveApp {
             let id = watch.id;
             let path_tip = watch.path.clone();
             let kinds = watch.kinds.join(" · ");
+            let dest = smart_dest_label(lang, &watch.dest);
             let status = smart_status(
                 lang,
                 watch.detected,
@@ -56,7 +57,7 @@ impl PeaDriveApp {
                         .text_xs()
                         .text_color(pal.muted_fg)
                         .truncate()
-                        .child(format!("{kinds}  →  {}", watch.dest_label)),
+                        .child(format!("{kinds}  →  {dest}")),
                 )
                 .child(
                     div()

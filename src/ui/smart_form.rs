@@ -1,34 +1,58 @@
 //! Smart Upload (giao diện): modal cấu hình thư mục theo dõi.
 //!
-//! Form là một view riêng (`SmartUploadForm`) có state riêng - thư mục đã chọn, các định dạng đã bật -
+//! Form là một view riêng (`SmartUploadForm`) có state riêng - thư mục nguồn, thư mục đích, định dạng -
 //! nên tự vẽ lại khi người dùng bấm, độc lập với hàm dựng hộp thoại (có thể bị gọi lại nhiều lần).
 
 use std::collections::HashSet;
 
 use gpui_kit::component::{
-    Icon, IconName, Sizable as _, WindowExt as _,
+    Icon, IconName, IndexPath, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputState},
     notification::Notification,
+    select::{SearchableVec, Select, SelectItem, SelectState},
     v_flex,
 };
 use gpui_kit::*;
 
 use crate::app::{PeaDriveApp, picked_paths};
-use crate::data::SmartConfig;
-use crate::i18n::{Key, Lang, smart_dest, t};
+use crate::data::{SmartConfig, SmartDest};
+use crate::i18n::{Key, Lang, smart_dest_label, t};
 use crate::state::{PHOTO_KINDS, VIDEO_KINDS};
 use crate::ui::dialogs::dialog_footer;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
 
+/// Một dòng trong ô chọn thư mục đích; giá trị là id thư mục (`None` = gốc "Drive của tôi").
+#[derive(Clone)]
+struct DestItem {
+    folder: Option<u32>,
+    label: SharedString,
+}
+
+impl SelectItem for DestItem {
+    type Value = Option<u32>;
+
+    fn title(&self) -> SharedString {
+        self.label.clone()
+    }
+
+    fn value(&self) -> &Option<u32> {
+        &self.folder
+    }
+}
+
+type DestSelect = Entity<SelectState<SearchableVec<DestItem>>>;
+
 pub struct SmartUploadForm {
     lang: Lang,
     /// Giao diện tối? (form là view riêng nên cần biết để chọn màu).
     dark: bool,
-    /// Nơi đến trên Drive (chỉ hiển thị).
-    dest: String,
+    /// Các nơi đến chọn được; ô chọn bắt đầu ở vị trí `default`.
+    choices: Vec<SmartDest>,
+    default: usize,
+    dest: DestSelect,
     source: Option<String>,
     selected: HashSet<&'static str>,
     /// Ô nhập các đuôi tùy ý, ví dụ ".braw, .r3d".
@@ -36,12 +60,36 @@ pub struct SmartUploadForm {
 }
 
 impl SmartUploadForm {
-    pub fn new(lang: Lang, dark: bool, dest: String, custom: Entity<InputState>) -> Self {
+    pub fn new(
+        lang: Lang,
+        dark: bool,
+        (choices, default): (Vec<SmartDest>, usize),
+        custom: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        let items: Vec<DestItem> = choices
+            .iter()
+            .map(|dest| DestItem {
+                folder: dest.folder,
+                label: smart_dest_label(lang, dest).into(),
+            })
+            .collect();
+        let dest = cx.new(|cx| {
+            let selected = Some(IndexPath::new(default));
+            let mut state =
+                SelectState::new(SearchableVec::new(items), selected, window, cx).searchable(true);
+            // Đặt lại để danh sách cuộn sẵn tới thư mục đang chọn khi mở.
+            state.set_selected_index(selected, window, cx);
+            state
+        });
         // Mặc định bật sẵn vài định dạng phổ biến.
         let selected: HashSet<&'static str> = ["MP4", "MOV", "ARW", "JPG"].into_iter().collect();
         Self {
             lang,
             dark,
+            choices,
+            default,
             dest,
             source: None,
             selected,
@@ -63,9 +111,14 @@ impl SmartUploadForm {
                 kinds.push(ext);
             }
         }
+        let picked = self.dest.read(cx).selected_value().copied();
+        let dest = picked
+            .and_then(|folder| self.choices.iter().find(|d| d.folder == folder))
+            .unwrap_or(&self.choices[self.default]);
         SmartConfig {
             source: self.source.clone(),
             kinds,
+            dest: dest.clone(),
         }
     }
 
@@ -217,6 +270,24 @@ impl Render for SmartUploadForm {
             )
             .child(
                 v_flex()
+                    .gap_1p5()
+                    .child(section_label(pal, t(lang, Key::SmartDestLabel)))
+                    .child(
+                        Select::new(&self.dest)
+                            .menu_max_h(px(220.))
+                            .search_placeholder(t(lang, Key::SearchPlaceholder))
+                            .empty(move |_, _| {
+                                div()
+                                    .py_4()
+                                    .flex()
+                                    .justify_center()
+                                    .text_sm()
+                                    .child(t(lang, Key::SmartNoMatch))
+                            }),
+                    ),
+            )
+            .child(
+                v_flex()
                     .gap_2()
                     .child(section_label(pal, t(lang, Key::SmartFormats)))
                     .child(self.chip_row(pal, t(lang, Key::SmartVideo), &VIDEO_KINDS, 0, cx))
@@ -236,24 +307,7 @@ impl Render for SmartUploadForm {
                             .child(div().flex_1().child(Input::new(&self.custom).small())),
                     ),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .bg(pal.muted.opacity(0.25))
-                    .text_xs()
-                    .text_color(pal.muted_fg)
-                    .child(icons::upload().xsmall())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(smart_dest(lang, &self.dest)),
-                    ),
-            )
+
     }
 }
 
@@ -288,12 +342,12 @@ impl PeaDriveApp {
 
         let lang = self.lang;
         let dark = self.dark;
-        let dest = self.my_drive_dest_label();
+        let choices = self.smart_dest_choices();
         let view = cx.entity();
         let custom = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t(lang, Key::SmartCustomPlaceholder))
         });
-        let form = cx.new(|_| SmartUploadForm::new(lang, dark, dest, custom));
+        let form = cx.new(|cx| SmartUploadForm::new(lang, dark, choices, custom, window, cx));
 
         let title = t(lang, Key::SmartUpload);
         let cancel_text = t(lang, Key::Cancel);

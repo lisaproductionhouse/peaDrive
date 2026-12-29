@@ -1,19 +1,17 @@
-//! Rail điều hướng bên trái (icon dọc): các khu vực trên Drive; ở đáy là dung lượng Drive đã dùng,
-//! nút Hàng đợi (kèm số tác vụ chưa xong) và Cài đặt. Tên từng nút hiện khi rê chuột.
+//! Rail điều hướng bên trái (icon dọc): các khu vực trên Drive; ở đáy là nút Hàng đợi (kèm số tác vụ
+//! chưa xong) và Cài đặt. Tên từng nút hiện khi rê chuột.
 
 use gpui_kit::component::{Icon, IconName, Sizable as _, tooltip::Tooltip, v_flex};
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::format::format_size;
 use crate::i18n::{Key, t};
 use crate::state::DriveArea;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::progress_bar;
 
-/// Bề rộng rail.
-const RAIL_WIDTH: f32 = 64.0;
+/// Bề rộng rail (header dùng để canh avatar thẳng trục).
+pub(crate) const RAIL_WIDTH: f32 = 64.0;
 
 fn area_icon(area: DriveArea) -> Icon {
     match area {
@@ -135,50 +133,8 @@ impl PeaDriveApp {
             .border_color(pal.border)
             .child(areas)
             .child(div().flex_1())
-            .child(self.render_quota(pal))
-            .child(div().w(px(32.)).h(px(1.)).my_1().flex_none().bg(pal.border))
             .child(queue)
             .child(settings)
             .into_any_element()
-    }
-
-    /// Dung lượng Drive của tài khoản đang dùng: đã dùng / thanh mức / tổng. Nằm ở đáy rail, ngay trên
-    /// cụm tốc độ của thanh trạng thái nên không tranh chỗ với trạng thái tác vụ đang chạy.
-    fn render_quota(&self, pal: Palette) -> Stateful<Div> {
-        let lang = self.lang;
-        let account = self.data.active_account();
-        let used = format_size(account.quota_used, lang);
-        let total = format_size(account.quota_total, lang);
-        let fraction = if account.quota_total == 0 {
-            0.0
-        } else {
-            account.quota_used as f32 / account.quota_total as f32
-        };
-        let color = if fraction > 0.9 {
-            pal.danger
-        } else if fraction > 0.75 {
-            pal.warning
-        } else {
-            pal.primary
-        };
-        let tip: SharedString = format!(
-            "{}: {used} / {total}",
-            t(lang, DriveArea::Storage.label_key())
-        )
-        .into();
-
-        v_flex()
-            .id("rail-quota")
-            .w_full()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .text_size(px(11.))
-            .text_color(pal.muted_fg)
-            .whitespace_nowrap()
-            .child(used)
-            .child(progress_bar(pal, fraction, color).w(px(40.)))
-            .child(total)
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     }
 }
