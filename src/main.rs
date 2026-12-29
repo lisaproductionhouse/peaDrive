@@ -30,7 +30,7 @@ fn main() {
             // `init` đặt Light mặc định -> peaDrive mở bằng Dark, người dùng đổi được ở header.
             Theme::change(ThemeMode::Dark, None, cx);
 
-            let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+            let bounds = Bounds::centered(None, size(px(1200.), px(720.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(1100.), px(640.))),

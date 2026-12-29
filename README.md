@@ -87,6 +87,9 @@ Trong app: `F1` hoặc nút bàn phím ở thanh trạng thái.
 
 ## Nhật ký thay đổi
 
+**Kích thước cửa sổ**
+- Cửa sổ mở mặc định ở 1200×720 (trước là 1280×800); tối thiểu vẫn là 1100×640.
+
 **Avatar, dung lượng ở thanh trạng thái, tìm kiếm thu gọn, Smart Upload ở 1 cột**
 - Đầu trái thanh trên có avatar tròn của tài khoản đang đăng nhập, thẳng trục với cột icon; bấm avatar hoặc email để
   mở menu tài khoản. Dữ liệu giả chưa có ảnh nên avatar là chữ cái đầu trên nền màu (`account_avatar`).
