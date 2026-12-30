@@ -6,8 +6,7 @@ on:
 
 # Hai flavor từ một mã nguồn (xem docs/FLAVORS.md):
 #   public   = mặc định           → scope drive.readonly + drive.file
-#   personal = cờ full-drive      → scope drive (toàn quyền), thư mục dữ liệu / keychain / OAuth client riêng
-# Đóng gói .msi/.exe/.dmg sẽ thêm sau. App GPUI cần Rust 1.100+.
+#   personal = --features full-drive → scope drive (toàn quyền), thư mục dữ liệu / keychain / OAuth client riêng
 
 jobs:
   test:
@@ -34,36 +33,38 @@ jobs:
         run: cargo test ${{ matrix.args }}
 
   package-windows:
-    needs: test
-    if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Chạy độc lập (không dùng needs: test) để không bị skip khi job test khác bị hủy/lỗi.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Tạo .env.public và .env.personal từ GitHub Secrets
-        shell: pwsh
+      - name: Ghi .env.public và .env.personal từ GitHub Secrets
+        shell: bash
         env:
-          PUBLIC_ID: ${{ secrets.PEADRIVE_CLIENT_ID }}
-          PUBLIC_SECRET: ${{ secrets.PEADRIVE_CLIENT_SECRET }}
-          PERSONAL_ID: ${{ secrets.PEADRIVE_PERSONAL_CLIENT_ID }}
-          PERSONAL_SECRET: ${{ secrets.PEADRIVE_PERSONAL_CLIENT_SECRET }}
+          PUB_ID: ${{ secrets.PEADRIVE_CLIENT_ID }}
+          PUB_SECRET: ${{ secrets.PEADRIVE_CLIENT_SECRET }}
+          PER_ID: ${{ secrets.PEADRIVE_PERSONAL_CLIENT_ID }}
+          PER_SECRET: ${{ secrets.PEADRIVE_PERSONAL_CLIENT_SECRET }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:PUBLIC_ID) -or [string]::IsNullOrWhiteSpace($env:PUBLIC_SECRET)) {
-            throw "Thiếu PEADRIVE_CLIENT_ID hoặc PEADRIVE_CLIENT_SECRET trong GitHub Secrets."
-          }
-          @(
-            "PEADRIVE_CLIENT_ID=$env:PUBLIC_ID"
-            "PEADRIVE_CLIENT_SECRET=$env:PUBLIC_SECRET"
-          ) | Set-Content -Path .env.public -Encoding utf8
+          set -euo pipefail
+          if [ -z "$PUB_ID" ] || [ -z "$PUB_SECRET" ]; then
+            echo "::error::Thiếu PEADRIVE_CLIENT_ID hoặc PEADRIVE_CLIENT_SECRET trong GitHub Secrets"
+            exit 1
+          fi
+          echo "::add-mask::$PUB_SECRET"
+          umask 077
+          printf 'PEADRIVE_CLIENT_ID=%s\nPEADRIVE_CLIENT_SECRET=%s\n' "$PUB_ID" "$PUB_SECRET" > .env.public
 
-          $pId = if (-not [string]::IsNullOrWhiteSpace($env:PERSONAL_ID)) { $env:PERSONAL_ID } else { $env:PUBLIC_ID }
-          $pSecret = if (-not [string]::IsNullOrWhiteSpace($env:PERSONAL_SECRET)) { $env:PERSONAL_SECRET } else { $env:PUBLIC_SECRET }
-          @(
-            "PEADRIVE_CLIENT_ID=$pId"
-            "PEADRIVE_CLIENT_SECRET=$pSecret"
-          ) | Set-Content -Path .env.personal -Encoding utf8
+          if [ -n "$PER_ID" ] && [ -n "$PER_SECRET" ]; then
+            echo "::add-mask::$PER_SECRET"
+            printf 'PEADRIVE_CLIENT_ID=%s\nPEADRIVE_CLIENT_SECRET=%s\n' "$PER_ID" "$PER_SECRET" > .env.personal
+          else
+            echo "::warning::Thiếu secret personal riêng — dùng tạm OAuth client public cho .env.personal"
+            printf 'PEADRIVE_CLIENT_ID=%s\nPEADRIVE_CLIENT_SECRET=%s\n' "$PUB_ID" "$PUB_SECRET" > .env.personal
+          fi
 
       - name: Build peadrive-app (public)
         shell: pwsh
