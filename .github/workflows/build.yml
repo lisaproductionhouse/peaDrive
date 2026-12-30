@@ -31,3 +31,38 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
       - name: cargo test (${{ matrix.os }}, ${{ matrix.flavor }})
         run: cargo test ${{ matrix.args }}
+
+  package-windows:
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build peadrive-app (public)
+        shell: pwsh
+        run: cargo build --release -p peadrive-app
+
+      - name: Build peadrive-app (personal / full-drive)
+        shell: pwsh
+        run: cargo build --release -p peadrive-app --features full-drive
+
+      - name: Gom file .exe vào dist
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\peadrive-app.exe dist\peaDrive-public.exe
+          Copy-Item target\release\peadrive-app.exe dist\peaDrive-personal.exe -ErrorAction SilentlyContinue
+          # Nếu cargo --features full-drive ghi đè cùng tên binary thì tách build riêng thư mục --target-dir:
+          cargo build --release -p peadrive-app --features full-drive --target-dir target-personal
+          Copy-Item target-personal\release\peadrive-app.exe dist\peaDrive-personal.exe -Force
+
+      - name: Upload Windows .exe artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: peaDrive-windows-exe
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
