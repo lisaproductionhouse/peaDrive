@@ -1,3 +1,11 @@
 /target
 /temp
+*.part
+*.peadrive
+.DS_Store
+
+# OAuth client của từng flavor (chứa secret) — chỉ commit file .example
+.env.public
+.env.personal
+/temp
 Cargo.lock.bak

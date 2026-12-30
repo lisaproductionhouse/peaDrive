@@ -5,7 +5,8 @@
 
 use crate::data::{DestRoot, NetError, SmartDest};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Lang {
     En,
     #[default]
@@ -49,6 +50,8 @@ impl Lang {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
+    /// `{}` = lý do.
+    ErrBackend,
     // Khu vực Drive
     NavMyDrive,
     NavShared,
@@ -397,6 +400,11 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Untitled folder",
             "Thư mục chưa đặt tên",
             "未命名文件夹",
+        ],
+        Key::ErrBackend => [
+            "Could not start the transfer engine: {}",
+            "Không khởi động được lõi truyền tải: {}",
+            "无法启动传输核心：{}",
         ],
         Key::ShareHint => [
             "Anyone with the link can view.",

@@ -1,0 +1,26 @@
+[package]
+name = "peadrive-app"
+description = "peaDrive - quản lý & tải lên/xuống Google Drive (giao diện GPUI)"
+version.workspace = true
+license.workspace = true
+edition = "2024"
+# gpui-pre 0.3.16 (bên trong gpui-kit 0.13) dùng API chỉ ổn định từ Rust 1.100.
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "peaDrive"
+path = "src/main.rs"
+
+[features]
+# Bản dùng cá nhân: scope `drive` toàn quyền (xem docs/FLAVORS.md).
+full-drive = ["peadrive-core/full-drive"]
+
+[dependencies]
+# Một dependency giao diện duy nhất: đã gồm GPUI, GPUI Base, GPUI Component và bộ icon mặc định.
+gpui-kit = "0.13"
+peadrive-core = { path = "../peadrive-core" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

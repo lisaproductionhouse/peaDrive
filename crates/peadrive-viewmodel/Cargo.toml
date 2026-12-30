@@ -1,0 +1,26 @@
+[package]
+name = "peadrive-viewmodel"
+description = "Logic giao diện của peaDrive (sắp xếp, chọn, điều hướng, hàng đợi, đa ngôn ngữ…), không phụ thuộc toolkit giao diện"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+full-drive = ["peadrive-core/full-drive"]
+
+[dependencies]
+peadrive-core = { path = "../peadrive-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Giờ địa phương cho cột "Ngày sửa đổi".
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Sắp xếp tên theo tiếng Việt như Intl.Collator('vi') và chuẩn hoá NFC khi đối chiếu danh sách (ICU4X đã có sẵn qua `url`).
+icu_collator = "2"
+icu_locale_core = "2"
+icu_normalizer = "2"
+# Sinh mã VietQR từ đúng số tài khoản hiển thị.
+qrcodegen = "1.8"
+
+[dev-dependencies]
+tempfile = "3"

@@ -32,14 +32,16 @@ pub(crate) use actions::picked_paths;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use crate::data::{
     LinkSession, MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME,
 };
-use crate::i18n::{Key, Lang, t};
+use crate::i18n::{Key, Lang, t, tf};
 use crate::keys::APP_KEY_CONTEXT;
+use crate::prefs::UiPrefs;
 use crate::rows::{Row, sort_rows};
 use crate::state::{
     AppSettings, Connection, DriveArea, LayoutMode, ListState, PaneKind, RowsKey, UpdateState,
@@ -117,8 +119,20 @@ pub struct PeaDriveApp {
 }
 
 impl PeaDriveApp {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let lang = Lang::default();
+    pub fn new(
+        prefs: UiPrefs,
+        startup_error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let lang = prefs.language;
+        if let Some(error) = startup_error {
+            // Hoãn một nhịp: lớp vẽ thông báo (`Root`) chỉ có sau khi view này được tạo xong.
+            cx.defer_in(window, move |this, window, cx| {
+                let message = tf(this.lang, Key::ErrBackend, &error);
+                window.push_notification(Notification::error(message).autohide(false), cx);
+            });
+        }
         let drive_search =
             Self::make_search_input(window, cx, lang, String::new(), PaneKind::Drive);
         let local_search =
@@ -129,8 +143,12 @@ impl PeaDriveApp {
         focus_handle.focus(window, cx);
         Self {
             lang,
-            dark: true,
-            layout: LayoutMode::default(),
+            dark: prefs.dark,
+            layout: if prefs.dual_column {
+                LayoutMode::DualColumn
+            } else {
+                LayoutMode::SingleColumn
+            },
             active_pane: PaneKind::Drive,
             area: DriveArea::default(),
             my_path: START_DRIVE_PATH.to_vec(),
@@ -322,6 +340,7 @@ impl PeaDriveApp {
 
     pub(crate) fn toggle_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.layout = self.layout.toggled();
+        self.save_prefs();
         if !self.layout.is_dual() {
             self.release_focus(&self.local_search.clone(), window, cx);
             self.active_pane = PaneKind::Drive;
@@ -334,6 +353,15 @@ impl PeaDriveApp {
             self.active_pane = kind;
             cx.notify();
         }
+    }
+
+    pub(crate) fn save_prefs(&self) {
+        UiPrefs {
+            dark: self.dark,
+            language: self.lang,
+            dual_column: self.layout.is_dual(),
+        }
+        .save();
     }
 
     // ── Truy cập theo khung ───────────────────────────────────────────────

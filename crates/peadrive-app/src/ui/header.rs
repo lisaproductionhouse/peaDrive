@@ -110,6 +110,7 @@ impl PeaDriveApp {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.lang = this.lang.next();
                 this.rebuild_inputs(window, cx);
+                this.save_prefs();
                 cx.notify();
             }));
 
@@ -128,6 +129,7 @@ impl PeaDriveApp {
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 this.dark = !this.dark;
+                this.save_prefs();
                 let mode = if this.dark {
                     ThemeMode::Dark
                 } else {

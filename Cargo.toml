@@ -1,21 +1,20 @@
-[package]
-name = "peaDrive"
-version = "0.0.1"
-edition = "2024"
-# gpui-pre 0.3.16 (bên trong gpui-kit 0.13) dùng API chỉ ổn định từ Rust 1.100.
-rust-version = "1.100"
-description = "peaDrive - quản lý & tải lên/xuống Google Drive (UI shell, dữ liệu giả lập)"
-publish = false
+[workspace]
+resolver = "3"
+members = ["crates/peadrive-core", "crates/peadrive-app"]
+# Logic giao diện của bản cũ: không còn được build. Giữ tạm làm tham chiếu, xoá khi nối xong.
+exclude = ["crates/peadrive-viewmodel"]
 
-[dependencies]
-# Một dependency duy nhất: đã gồm GPUI, GPUI Base, GPUI Component và bộ icon mặc định.
-gpui-kit = "0.13"
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
 
 [profile.dev]
 # GPUI ở opt-level 0 khá chậm khi chạy thử giao diện.
 opt-level = 1
-
-[profile.release]
-lto = "thin"
-codegen-units = 1
-strip = true
