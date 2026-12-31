@@ -80,6 +80,8 @@ pub struct QueueItem {
     pub total_bytes: u64,
     pub speed: u64,
     pub error_msg: String,
+    /// Tài khoản Google sở hữu tác vụ.
+    pub account: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +132,7 @@ impl JobSnapshot {
             total_bytes: self.size,
             speed: self.speed,
             error_msg,
+            account: self.account.clone(),
         }
     }
 }
@@ -563,6 +566,9 @@ impl Manager {
     }
 
     pub fn pause(&self, id: JobId) {
+        if self.inner.find(id).is_none() {
+            return self.inner.up.pause(id);
+        }
         if let Some(job) = self.inner.find(id) {
             let mut st = job.st.lock().unwrap();
             match st.status {
@@ -587,7 +593,7 @@ impl Manager {
     pub fn resume(&self, id: JobId) {
         if let Some(job) = self.inner.find(id) {
             let mut st = job.st.lock().unwrap();
-            if matches!(st.status, JobStatus::Paused | JobStatus::Failed) {
+            if matches!(st.status, JobStatus::Paused | JobStatus::Failed | JobStatus::Cancelled) {
                 st.status = JobStatus::Queued;
                 st.hold = Hold::None;
                 st.error = None;

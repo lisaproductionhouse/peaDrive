@@ -1,20 +1,17 @@
 //! Banner "có bản mới" (không bắt buộc) và màn hình phủ khóa toàn bộ thao tác khi bắt buộc cập nhật.
 //! Cả hai dùng chung luồng: Cập nhật ngay -> tiến độ -> Khởi động lại để hoàn tất (xem `app/update.rs`).
 
-use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _,
+use gpui_kit::component::{ Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::format::format_percent;
-use crate::i18n::{Key, t, update_available, update_downloading, update_required_desc};
+use crate::i18n::{Key, t, update_available, update_required_desc};
 use crate::state::UpdateState;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
-use crate::ui::widgets::progress_bar;
 
 impl PeaDriveApp {
     /// Banner dưới header khi có bản mới và chưa bị ẩn.
@@ -30,8 +27,6 @@ impl PeaDriveApp {
         if self.update_dismissed {
             return None;
         }
-        let mono: SharedString = cx.theme().mono_font_family.clone();
-
         let mut bar = h_flex()
             .h(px(40.))
             .w_full()
@@ -50,53 +45,26 @@ impl PeaDriveApp {
                     .child(update_available(lang, version)),
             );
 
-        // Đang tải: thanh tiến độ + %.
-        if let Some(progress) = self.update_progress {
-            bar = bar
-                .child(progress_bar(pal, progress, pal.primary).w(px(140.)).flex_none())
-                .child(
-                    h_flex()
-                        .w(px(44.))
-                        .flex_none()
-                        .justify_end()
-                        .font_family(mono)
-                        .text_xs()
-                        .child(format_percent(progress)),
-                );
-        }
-        bar = bar.child(div().flex_1());
-
-        if self.update_ready {
-            bar = bar.child(
-                Button::new("banner-restart")
+        bar = bar
+            .child(div().flex_1())
+            .child(
+                Button::new("banner-update")
                     .primary()
                     .small()
-                    .label(t(lang, Key::UpdateRestart))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.finish_update(window, cx);
+                    .label(t(lang, Key::UpdateNow))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.start_update(cx);
+                    })),
+            )
+            .child(
+                Button::new("banner-later")
+                    .ghost()
+                    .small()
+                    .label(t(lang, Key::UpdateLater))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_update_banner(cx);
                     })),
             );
-        } else if self.update_progress.is_none() {
-            bar = bar
-                .child(
-                    Button::new("banner-update")
-                        .primary()
-                        .small()
-                        .label(t(lang, Key::UpdateNow))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start_update(cx);
-                        })),
-                )
-                .child(
-                    Button::new("banner-later")
-                        .ghost()
-                        .small()
-                        .label(t(lang, Key::UpdateLater))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.dismiss_update_banner(cx);
-                        })),
-                );
-        }
         Some(bar.into_any_element())
     }
 
@@ -108,43 +76,13 @@ impl PeaDriveApp {
             UpdateState::Required(v) => v.clone(),
             _ => String::new(),
         };
-        let mono: SharedString = cx.theme().mono_font_family.clone();
-
-        // Phần tương tác theo giai đoạn: chưa tải / đang tải / đã tải xong.
-        let action: AnyElement = if self.update_ready {
-            Button::new("lock-restart")
-                .primary()
-                .label(t(lang, Key::UpdateRestart))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.finish_update(window, cx);
-                }))
-                .into_any_element()
-        } else if let Some(progress) = self.update_progress {
-            v_flex()
-                .w_full()
-                .gap_2()
-                .child(progress_bar(pal, progress, pal.primary))
-                .child(
-                    div()
-                        .font_family(mono)
-                        .text_xs()
-                        .text_color(pal.muted_fg)
-                        .child(update_downloading(
-                            lang,
-                            (progress.clamp(0.0, 1.0) * 100.0).round() as u32,
-                        )),
-                )
-                .into_any_element()
-        } else {
-            Button::new("lock-update")
-                .primary()
-                .icon(icons::download())
-                .label(t(lang, Key::UpdateNow))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.start_update(cx);
-                }))
-                .into_any_element()
-        };
+        let action = Button::new("lock-update")
+            .primary()
+            .icon(icons::download())
+            .label(t(lang, Key::UpdateNow))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.start_update(cx);
+            }));
 
         let card = v_flex()
             .w(px(460.))

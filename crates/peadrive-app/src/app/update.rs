@@ -1,103 +1,99 @@
-//! Cập nhật phiên bản: banner khi có bản mới, màn hình khóa khi bắt buộc cập nhật.
-//!
-//! MOCK: "tải bản cập nhật" chạy bằng tiến độ giả (`tick_update`, ~6 giây) và "Khởi động lại để hoàn tất"
-//! chỉ đặt lại trạng thái. Bản thật: tải bộ cài, kiểm tra chữ ký, chạy trình cập nhật rồi thoát ứng dụng.
+//! Cập nhật như bản cũ: lõi hỏi máy chủ phiên bản; "Cập nhật ngay" mở trang tải bản mới.
+//! Bản quá cũ (lõi khoá mọi thao tác) thì hiện màn hình khoá.
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
 use super::PeaDriveApp;
-use crate::i18n::{Key, t, update_available, update_done};
+use crate::i18n::{Key, t, update_available};
 use crate::state::UpdateState;
 
-/// Thời gian (giây) của quá trình "tải" giả lập.
-const UPDATE_SECONDS: f32 = 6.0;
-
 impl PeaDriveApp {
-    /// Cờ bắt buộc cập nhật: khóa toàn bộ thao tác.
     pub(crate) fn is_update_locked(&self) -> bool {
         matches!(self.update, UpdateState::Required(_))
     }
 
-    /// Đặt trạng thái cập nhật (dùng cho các nút giả lập trong hộp thoại Giới thiệu; bản thật do máy chủ báo).
-    pub(crate) fn set_update_state(
+    fn set_update_state(
         &mut self,
         state: UpdateState,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.update == state {
+            return;
+        }
         self.update = state;
         self.update_dismissed = false;
-        self.update_progress = None;
-        self.update_ready = false;
-        self.account_menu_open = false;
-        self.smart_menu_open = false;
         if self.is_update_locked() {
-            // Hộp thoại do `Root` vẽ sẽ nằm TRÊN lớp khóa nên phải đóng hết; đưa tiêu điểm về view gốc
-            // để phím gõ không rơi vào ô nhập cũ.
+            self.account_menu_open = false;
+            self.smart_menu_open = false;
             window.close_all_dialogs(cx);
             self.focus_handle.focus(window, cx);
         }
         cx.notify();
     }
 
-    /// "Cập nhật ngay": bắt đầu tải.
-    pub(crate) fn start_update(&mut self, cx: &mut Context<Self>) {
-        if self.update_progress.is_none() {
-            self.update_progress = Some(0.0);
-            self.update_ready = false;
-        }
-        cx.notify();
+    /// `announce`: người dùng tự bấm "Kiểm tra cập nhật" -> hỏi lại máy chủ và báo kết quả.
+    pub(crate) fn check_updates(
+        &mut self,
+        announce: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.call_app(
+            window,
+            cx,
+            move |s| async move { s.check_update(announce).await },
+            move |this, result, window, cx| {
+                let info = match result {
+                    Ok(info) => info,
+                    Err(err) => {
+                        if announce {
+                            window.push_notification(Notification::error(err.to_string()), cx);
+                        }
+                        return;
+                    }
+                };
+                let version = info.version.as_deref().unwrap_or_default();
+                let version = version.trim_start_matches('v').to_string();
+                this.update_url = info.url;
+                // Không hỏi được máy chủ thì giữ nguyên trạng thái đang có.
+                if info.status != "unknown" {
+                    let state = if info.force {
+                        UpdateState::Required(version)
+                    } else if info.available {
+                        UpdateState::Available(version)
+                    } else {
+                        UpdateState::UpToDate
+                    };
+                    this.set_update_state(state, window, cx);
+                }
+                if announce {
+                    let message = match &this.update {
+                        _ if info.status == "unknown" => {
+                            t(this.lang, Key::ErrUpdateCheck).to_string()
+                        }
+                        UpdateState::UpToDate => t(this.lang, Key::UpToDateMsg).to_string(),
+                        UpdateState::Available(v) | UpdateState::Required(v) => {
+                            update_available(this.lang, v)
+                        }
+                    };
+                    this.update_dismissed = false;
+                    window.push_notification(Notification::info(message), cx);
+                }
+            },
+        );
     }
 
-    /// "Để sau": ẩn banner (chỉ áp dụng cho bản không bắt buộc).
+    /// Mở trang tải bản mới trong trình duyệt.
+    pub(crate) fn start_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_url.starts_with("https://") {
+            cx.open_url(&self.update_url);
+        }
+    }
+
     pub(crate) fn dismiss_update_banner(&mut self, cx: &mut Context<Self>) {
         self.update_dismissed = true;
         cx.notify();
-    }
-
-    /// "Khởi động lại để hoàn tất" (MOCK: coi như đã cập nhật xong).
-    pub(crate) fn finish_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let version = match &self.update {
-            UpdateState::Available(v) | UpdateState::Required(v) => v.clone(),
-            UpdateState::UpToDate => return,
-        };
-        self.update = UpdateState::UpToDate;
-        self.update_dismissed = false;
-        self.update_progress = None;
-        self.update_ready = false;
-        window.push_notification(
-            Notification::success(update_done(self.lang, &version)),
-            cx,
-        );
-        cx.notify();
-    }
-
-    /// "Kiểm tra cập nhật" trong hộp thoại Giới thiệu.
-    pub(crate) fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang;
-        let message = match &self.update {
-            UpdateState::UpToDate => t(lang, Key::UpToDateMsg).to_string(),
-            UpdateState::Available(v) | UpdateState::Required(v) => update_available(lang, v),
-        };
-        // Có bản mới mà banner đã bị ẩn thì hiện lại.
-        self.update_dismissed = false;
-        window.push_notification(Notification::info(message), cx);
-        cx.notify();
-    }
-
-    /// Một nhịp mô phỏng tiến độ tải. Trả về `true` nếu có thay đổi.
-    pub(crate) fn tick_update(&mut self, dt: f32) -> bool {
-        match self.update_progress {
-            Some(progress) if !self.update_ready => {
-                let next = (progress + dt / UPDATE_SECONDS).min(1.0);
-                self.update_progress = Some(next);
-                if next >= 1.0 {
-                    self.update_ready = true;
-                }
-                true
-            }
-            _ => false,
-        }
     }
 }

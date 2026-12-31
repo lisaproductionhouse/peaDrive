@@ -3,8 +3,7 @@
 //! Vẽ bằng lớp phủ tuyệt đối: một lớp nền trong suốt chặn chuột và đóng menu khi bấm ra ngoài
 //! (kể cả bấm lại vào chip), bên trên là bảng menu. Bấm bên trong bảng không lan ra lớp nền.
 
-use gpui_kit::component::{
-    Disableable as _, Icon, IconName, Sizable as _,
+use gpui_kit::component::{ Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
@@ -19,7 +18,6 @@ use crate::ui::widgets::{account_avatar, progress_bar};
 impl PeaDriveApp {
     pub(crate) fn render_account_menu(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
         let lang = self.lang;
-        let account_count = self.data.accounts.len();
 
         let mut list = v_flex().gap_1();
         for (ix, account) in self.data.accounts.iter().enumerate() {
@@ -85,11 +83,16 @@ impl PeaDriveApp {
                                         .text_xs()
                                         .text_color(pal.muted_fg)
                                         .whitespace_nowrap()
-                                        .child(format!(
-                                            "{} / {}",
-                                            format_size(account.quota_used, lang),
-                                            format_size(account.quota_total, lang)
-                                        )),
+                                        .child(if account.quota_total == 0 {
+                                            // Chưa biết dung lượng (tài khoản chưa mở lần nào).
+                                            "—".to_string()
+                                        } else {
+                                            format!(
+                                                "{} / {}",
+                                                format_size(account.quota_used, lang),
+                                                format_size(account.quota_total, lang)
+                                            )
+                                        }),
                                 ),
                         ),
                 );
@@ -106,8 +109,6 @@ impl PeaDriveApp {
                     .xsmall()
                     .icon(IconName::Close)
                     .tooltip(t(lang, Key::RemoveAccount))
-                    // Luôn giữ lại ít nhất một tài khoản.
-                    .disabled(account_count <= 1)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.confirm_remove_account(ix, window, cx);
                     })),

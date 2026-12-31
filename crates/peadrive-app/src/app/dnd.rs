@@ -4,21 +4,18 @@
 //! Cả hai quy về việc thêm tác vụ vào hàng đợi (Phần 5 làm hàng đợi chạy thật).
 //! Bản thật chỉ cần thay `enqueue(..)` bằng lời gọi bộ truyền tải.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
 use super::actions::DownloadTarget;
 use super::{PeaDriveApp, picked_paths};
-use crate::data::Direction;
-use crate::i18n::{Key, items, queued_to, t};
+use super::settings::dir_is_writable;
+use crate::i18n::{Key, t};
 use crate::rows::Row;
 use crate::state::PaneKind;
 use crate::ui::drag::DragPayload;
-
-/// Số mục tối đa duyệt khi tính dung lượng những gì được thả vào.
-const FS_SCAN_LIMIT: u32 = 1_000_000;
 
 impl PeaDriveApp {
     // ── Điều kiện thả ─────────────────────────────────────────────────────
@@ -131,36 +128,9 @@ impl PeaDriveApp {
             window.push_notification(Notification::warning(reason), cx);
             return;
         }
-        if paths.is_empty() {
-            return;
+        if !paths.is_empty() {
+            self.not_wired(window, cx);
         }
-
-        // Chốt tài khoản và nơi đến ngay lúc thả: người dùng có thể đi chỗ khác trong lúc quét.
-        let account = self.data.active_account().email.clone();
-        let dest = self.drive_dest_name(dest_folder);
-        self.scanning += 1;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async move { scan_paths(&paths, FS_SCAN_LIMIT) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.scanning -= 1;
-                cx.notify();
-                // Tài khoản bị gỡ trong lúc quét thì bỏ.
-                if !this.data.has_account(&account) {
-                    return;
-                }
-                for (name, size) in &found {
-                    this.data
-                        .enqueue(name.clone(), Direction::Upload, account.clone(), *size);
-                }
-                let message = queued_to(this.lang, &items(this.lang, found.len()), &dest);
-                window.push_notification(Notification::success(message), cx);
-            });
-        })
-        .detach();
     }
 
     // ── Kéo giữa hai khung ────────────────────────────────────────────────
@@ -202,9 +172,15 @@ impl PeaDriveApp {
                 }
                 // Thả lên một dòng thư mục => tải vào thư mục đó; thả lên cả khung => thư mục đang mở.
                 let folder = dest_folder.or_else(|| self.local_path.last().copied());
+                let path = self
+                    .data
+                    .local_folder_id(self.local_volume, folder)
+                    .and_then(|folder| self.data.local_path_of(folder))
+                    .unwrap_or_else(|| self.data.download_dir.clone());
                 let target = DownloadTarget {
                     label: self.local_dest_name(dest_folder),
-                    writable: self.local_folder_writable(folder),
+                    writable: self.local_folder_writable(folder) && dir_is_writable(&path),
+                    path,
                 };
                 self.begin_download(rows, target, window, cx);
             }
@@ -213,94 +189,9 @@ impl PeaDriveApp {
                     window.push_notification(Notification::warning(reason), cx);
                     return;
                 }
-                let account = self.data.active_account().email.clone();
-                for row in &rows {
-                    let total = if row.is_folder() {
-                        self.data.local_folder_size(row.id)
-                    } else {
-                        row.size.unwrap_or(0)
-                    };
-                    self.data
-                        .enqueue(row.name.clone(), Direction::Upload, account.clone(), total);
-                }
-                let dest = self.drive_dest_name(dest_folder);
-                let message = queued_to(lang, &items(lang, rows.len()), &dest);
-                window.push_notification(Notification::success(message), cx);
+                self.not_wired(window, cx);
             }
         }
         cx.notify();
-    }
-}
-
-/// Tên + dung lượng của từng mục được thả vào; `limit` là tổng số mục con được duyệt.
-fn scan_paths(paths: &[PathBuf], mut limit: u32) -> Vec<(String, u64)> {
-    paths
-        .iter()
-        .map(|path| {
-            let name = path
-                .file_name()
-                .unwrap_or(path.as_os_str())
-                .to_string_lossy()
-                .into_owned();
-            (name, fs_size(path, &mut limit))
-        })
-        .collect()
-}
-
-/// Tổng dung lượng một tệp / thư mục thật trên máy. Liên kết tượng trưng BÊN TRONG thư mục không
-/// được đi theo (tránh đếm lặp và vòng lặp vô tận).
-fn fs_size(root: &Path, limit: &mut u32) -> u64 {
-    let Ok(meta) = std::fs::metadata(root) else {
-        return 0;
-    };
-    if meta.is_file() {
-        return meta.len();
-    }
-    let mut total = 0u64;
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            if *limit == 0 {
-                return total;
-            }
-            *limit -= 1;
-            // `file_type` / `metadata` của `DirEntry` không đi theo liên kết tượng trưng.
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if kind.is_file() {
-                total += entry.metadata().map_or(0, |m| m.len());
-            }
-        }
-    }
-    total
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scan_paths;
-
-    #[test]
-    fn scanning_adds_up_nested_files_and_skips_links() {
-        let root = std::env::temp_dir().join(format!("peadrive-scan-{}", std::process::id()));
-        let nested = root.join("day 1").join("cam a");
-        std::fs::create_dir_all(&nested).unwrap();
-        std::fs::write(root.join("notes.txt"), [0u8; 10]).unwrap();
-        std::fs::write(nested.join("clip.mov"), [0u8; 1000]).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&root, nested.join("loop")).unwrap();
-
-        let found = scan_paths(&[root.clone(), root.join("notes.txt")], 100);
-        assert_eq!(found[0].1, 1010);
-        assert_eq!(found[1], ("notes.txt".to_string(), 10));
-        // Hết hạn mức thì dừng, không lỗi.
-        assert!(scan_paths(std::slice::from_ref(&root), 1)[0].1 <= 10);
-
-        std::fs::remove_dir_all(&root).unwrap();
     }
 }

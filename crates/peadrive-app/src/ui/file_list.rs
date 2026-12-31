@@ -338,6 +338,51 @@ impl PeaDriveApp {
             .into_any_element();
         }
 
+        let state = match kind {
+            PaneKind::Drive => self.current_listing().and_then(|l| self.data.listing(l)),
+            PaneKind::Local => self
+                .data
+                .local_folder_id(self.local_volume, self.local_path.last().copied())
+                .and_then(|folder| self.data.local_listing(folder)),
+        };
+        if let Some(state) = state {
+            if state.loading && !state.loaded {
+                return empty_view(
+                    pal,
+                    Spinner::new().large(),
+                    t(lang, Key::ListLoading),
+                    None,
+                    None,
+                )
+                .into_any_element();
+            }
+            if let Some(error) = state.error.clone() {
+                let retry = Button::new("list-retry")
+                    .small()
+                    .label(t(lang, Key::ListRetry))
+                    .on_click(cx.listener(move |this, _, window, cx| match kind {
+                        PaneKind::Drive => this.refresh_listing(window, cx),
+                        PaneKind::Local => this.refresh_local(window, cx),
+                    }));
+                return empty_view(
+                    pal,
+                    large(icons::no_results()),
+                    t(lang, Key::ListFailed),
+                    None,
+                    Some(retry),
+                )
+                .child(
+                    div()
+                        .max_w(px(420.))
+                        .text_xs()
+                        .text_center()
+                        .text_color(pal.muted_fg)
+                        .child(error),
+                )
+                .into_any_element();
+            }
+        }
+
         let filtered = !self.search_query(kind, cx).is_empty()
             || (kind == PaneKind::Drive && self.owned_filter_active());
         if filtered {

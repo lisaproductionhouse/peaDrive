@@ -59,8 +59,8 @@ impl PeaDriveApp {
                     .icon(icons::retry())
                     .label(t(lang, Key::TaskRetry))
                     .loading(self.reconnecting)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.retry_connection(cx);
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.retry_connection(window, cx);
                     })),
             );
         Some(banner.into_any_element())
@@ -127,9 +127,9 @@ impl PeaDriveApp {
             .rounded_full()
             .bg(dot_color)
             .tooltip(move |window, cx| Tooltip::new(dot_tip.clone()).build(window, cx));
-        if cfg!(debug_assertions) {
-            dot = dot.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                this.toggle_mock_connection(cx);
+        if self.connection != Connection::Ready {
+            dot = dot.cursor_pointer().on_click(cx.listener(|this, _, window, cx| {
+                this.retry_connection(window, cx);
             }));
         }
 

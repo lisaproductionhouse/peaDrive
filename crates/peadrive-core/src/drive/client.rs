@@ -463,6 +463,11 @@ impl DriveClient {
     }
 
     /// Chuyển vào thùng rác (khôi phục được).
+    /// Đưa mục ra khỏi thùng rác (về đúng chỗ cũ).
+    pub async fn untrash(&self, id: &str) -> Result<()> {
+        self.patch(id, serde_json::json!({ "trashed": false })).await
+    }
+
     pub async fn trash(&self, id: &str) -> Result<()> {
         self.patch(id, serde_json::json!({ "trashed": true })).await
     }

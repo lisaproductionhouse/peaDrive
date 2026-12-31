@@ -14,6 +14,7 @@ mod drive_pane;
 mod file_list;
 mod header;
 mod local_pane;
+pub mod login;
 mod nav;
 mod queue_panel;
 mod settings_form;

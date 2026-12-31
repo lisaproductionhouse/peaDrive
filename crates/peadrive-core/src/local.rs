@@ -95,6 +95,37 @@ fn normalize(path: &str) -> PathBuf {
     }
 }
 
+/// Tên một mục (không phải đường dẫn): chặn dấu phân cách và `..` để không ghi ra ngoài thư mục cha.
+fn child_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+        return Err(format!("Tên không hợp lệ: \"{name}\""));
+    }
+    Ok(name)
+}
+
+pub fn mkdir(parent: &str, name: &str) -> Result<PathBuf, String> {
+    if parent == DRIVES || parent.trim().is_empty() {
+        return Err("Hãy mở một thư mục trước khi tạo".into());
+    }
+    let path = normalize(parent).join(child_name(name)?);
+    std::fs::create_dir(&path).map_err(|e| format!("Không tạo được thư mục: {e}"))?;
+    Ok(path)
+}
+
+pub fn rename(path: &str, name: &str) -> Result<PathBuf, String> {
+    let from = normalize(path);
+    let name = child_name(name)?;
+    let to = from.parent().ok_or("Không đổi tên được ổ đĩa")?.join(name);
+    // `rename` ghi đè tệp đích -> phải kiểm tra trước. Chỉ đổi hoa/thường của chính nó thì được.
+    let same_entry = from.file_name().is_some_and(|old| old.to_string_lossy().to_lowercase() == name.to_lowercase());
+    if to.exists() && !same_entry {
+        return Err("Đã có mục trùng tên".into());
+    }
+    std::fs::rename(&from, &to).map_err(|e| format!("Không đổi tên được: {e}"))?;
+    Ok(to)
+}
+
 fn computer_page(places: &[(String, PathBuf)]) -> LocalListing {
     let mut items: Vec<LocalItem> = places
         .iter()
@@ -253,6 +284,26 @@ mod tests {
         assert_eq!(Path::new(&l.current_path), d.path());
         let e = list(&d.path().join("missing").to_string_lossy(), d.path(), &[]).unwrap_err();
         assert!(e.starts_with("Không mở được thư mục"));
+    }
+
+    #[test]
+    fn mkdir_and_rename_stay_inside_the_folder_and_never_overwrite() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().to_str().unwrap();
+        let made = mkdir(root, " Ảnh ").unwrap();
+        assert!(made.is_dir() && made.ends_with("Ảnh"));
+        assert!(mkdir(root, "Ảnh").is_err(), "trùng tên");
+        for bad in ["", "..", "a/b", "a\\b"] {
+            assert!(mkdir(root, bad).is_err(), "{bad:?}");
+        }
+
+        let file = d.path().join("a.txt");
+        std::fs::write(&file, "1").unwrap();
+        std::fs::write(d.path().join("b.txt"), "2").unwrap();
+        assert!(rename(file.to_str().unwrap(), "b.txt").is_err(), "không được ghi đè");
+        assert!(rename(file.to_str().unwrap(), "../c.txt").is_err());
+        let renamed = rename(file.to_str().unwrap(), "A.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(renamed).unwrap(), "1");
     }
 
     #[test]

@@ -1,14 +1,15 @@
-//! Đa tài khoản: chuyển, thêm, gỡ. Dữ liệu từng tài khoản do `MockData` giữ (xem `switch_account`).
+//! Đa tài khoản: chuyển, thêm (đăng nhập qua trình duyệt), gỡ.
 
 use std::rc::Rc;
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
+use peadrive_core::service::SwitchOutcome;
 
 use super::PeaDriveApp;
 use crate::i18n::{Key, t, tf};
 use crate::state::{DriveArea, ListState, PaneKind};
-use crate::ui::dialogs::{ConfirmFn, NameSubmit};
+use crate::ui::dialogs::ConfirmFn;
 
 impl PeaDriveApp {
     pub(crate) fn toggle_account_menu(&mut self, cx: &mut Context<Self>) {
@@ -19,7 +20,6 @@ impl PeaDriveApp {
         cx.notify();
     }
 
-    /// Chọn một tài khoản trong menu.
     pub(crate) fn switch_account(
         &mut self,
         index: usize,
@@ -27,16 +27,30 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         self.account_menu_open = false;
-        if index != self.data.active {
-            self.data.switch_account(index);
-            self.reset_account_view(window, cx);
-        }
         cx.notify();
+        if index == self.data.active {
+            return;
+        }
+        let Some(key) = self.data.account_key(index) else {
+            return;
+        };
+        self.call_account(
+            window,
+            cx,
+            move |s| async move { s.switch_account(&key).await },
+            |this, result, window, cx| match result {
+                Ok(SwitchOutcome::Switched(_)) => this.load_accounts(window, cx),
+                // Phiên đã hết hạn: đăng nhập lại qua trình duyệt.
+                Ok(SwitchOutcome::ReloginRequired) => {
+                    this.adding_account = true;
+                    this.begin_sign_in(window, cx);
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
     }
 
-    /// Sau khi đổi tài khoản: về gốc "Drive của tôi", quên link đã mở, xóa vùng chọn / bộ lọc / tìm kiếm
-    /// của khung Drive.
-    fn reset_account_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_account_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.area = DriveArea::MyDrive;
         self.my_path.clear();
         self.shared_path.clear();
@@ -47,54 +61,11 @@ impl PeaDriveApp {
         cx.notify();
     }
 
-    // ── Thêm tài khoản ────────────────────────────────────────────────────
-
     pub(crate) fn action_add_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.account_menu_open = false;
-        cx.notify();
-        let lang = self.lang;
-        let submit: NameSubmit = Rc::new(
-            move |this: &mut PeaDriveApp,
-                  email: String,
-                  window: &mut Window,
-                  cx: &mut Context<PeaDriveApp>|
-                  -> bool { this.add_account(email, window, cx) },
-        );
-        self.open_name_dialog(
-            window,
-            cx,
-            t(lang, Key::AddAccount).to_string(),
-            Some(t(lang, Key::AddAccountDesc).to_string()),
-            t(lang, Key::SignIn),
-            t(lang, Key::Cancel),
-            String::new(),
-            0,
-            submit,
-        );
+        self.adding_account = true;
+        self.begin_sign_in(window, cx);
     }
-
-    /// MOCK: coi như Google đã xác thực xong. Bản thật mở trình duyệt (OAuth), nhận token rồi
-    /// mới thêm tài khoản; hộp thoại có thể chuyển sang trạng thái "đang chờ đăng nhập".
-    fn add_account(&mut self, email: String, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let lang = self.lang;
-        let email = email.trim().to_string();
-        if !is_valid_email(&email) {
-            window.push_notification(Notification::error(t(lang, Key::ErrInvalidEmail)), cx);
-            return false;
-        }
-        if self.data.has_account(&email) {
-            window.push_notification(Notification::error(t(lang, Key::ErrAccountExists)), cx);
-            return false;
-        }
-        let index = self.data.add_account(&email);
-        self.data.switch_account(index);
-        self.reset_account_view(window, cx);
-        let message = tf(lang, Key::ToastAccountAdded, &email);
-        window.push_notification(Notification::success(message), cx);
-        true
-    }
-
-    // ── Gỡ tài khoản ──────────────────────────────────────────────────────
 
     pub(crate) fn confirm_remove_account(
         &mut self,
@@ -102,29 +73,33 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Luôn giữ lại ít nhất một tài khoản.
-        if self.data.accounts.len() <= 1 || index >= self.data.accounts.len() {
+        let Some(key) = self.data.account_key(index) else {
             return;
-        }
+        };
         self.account_menu_open = false;
         cx.notify();
+
         let lang = self.lang;
         let email = self.data.accounts[index].email.clone();
-
         let on_ok: ConfirmFn = Rc::new({
             let email = email.clone();
             move |this: &mut PeaDriveApp,
                   window: &mut Window,
                   cx: &mut Context<PeaDriveApp>| {
-                let was_active = index == this.data.active;
-                if this.data.remove_account(index) {
-                    if was_active {
-                        this.reset_account_view(window, cx);
-                    }
-                    let message = tf(this.lang, Key::ToastAccountRemoved, &email);
-                    window.push_notification(Notification::success(message), cx);
-                }
-                cx.notify();
+                let (key, email) = (key.clone(), email.clone());
+                this.call_app(
+                    window,
+                    cx,
+                    move |s| async move { s.remove_account(Some(&key)).await },
+                    move |this, result, window, cx| match result {
+                        Ok(list) => {
+                            let message = tf(this.lang, Key::ToastAccountRemoved, &email);
+                            window.push_notification(Notification::success(message), cx);
+                            this.apply_accounts(list, window, cx);
+                        }
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
             }
         });
         self.open_confirm_dialog(
@@ -138,16 +113,4 @@ impl PeaDriveApp {
             on_ok,
         );
     }
-}
-
-/// Kiểm tra email ở mức cơ bản: có `@`, phần sau `@` có dấu chấm, không có khoảng trắng.
-fn is_valid_email(email: &str) -> bool {
-    let Some((local, domain)) = email.split_once('@') else {
-        return false;
-    };
-    !local.is_empty()
-        && domain.contains('.')
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
-        && !email.contains(' ')
 }

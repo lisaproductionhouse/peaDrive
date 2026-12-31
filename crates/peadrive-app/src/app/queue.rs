@@ -1,125 +1,165 @@
-//! Hàng đợi truyền tải: điều khiển chung, thao tác từng tác vụ và bộ mô phỏng tiến trình.
-//!
-//! MOCK: `start_transfer_simulation` giả lập bộ truyền tải bằng một vòng lặp định kỳ làm các tác vụ
-//! đang chạy tiến dần (xem `MockData::tick_transfers`). Bản thật thay bằng tiến độ nhận từ bộ truyền
-//! tải; các hàm `task_*` / `queue_*` chuyển thành lệnh gửi cho bộ truyền tải đó.
+//! Hàng đợi: hỏi lõi mỗi 0,5 giây (như bản cũ) và gửi lệnh tạm dừng / tiếp tục / huỷ / chạy lại.
 
 use std::time::Duration;
 
 use gpui_kit::*;
+use peadrive_core::engine::QueueItem;
+use peadrive_core::service::{QueueSnapshot, Readiness, Result, Service};
 
 use super::PeaDriveApp;
-use crate::data::NetError;
+use super::session::Session;
+use crate::data::{Direction, NetError, TaskStatus, TransferTask};
 use crate::state::Connection;
 
-/// Chu kỳ mô phỏng và khoảng thời gian (giây) mỗi chu kỳ đại diện.
-const SIM_TICK: Duration = Duration::from_millis(250);
-const SIM_DT: f32 = 0.25;
-/// Thời gian "kết nối lại" giả lập.
-const RECONNECT_LATENCY: Duration = Duration::from_millis(800);
+const QUEUE_EVERY: Duration = Duration::from_millis(500);
 
 impl PeaDriveApp {
-    /// Chạy nền suốt vòng đời cửa sổ; tự thoát khi cửa sổ (entity) đã đóng.
-    pub(crate) fn start_transfer_simulation(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(SIM_TICK).await;
-                if this.update(cx, |this, cx| this.tick_transfers(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Một bước mô phỏng; chỉ vẽ lại khi có tác vụ thay đổi (không tốn gì khi hàng đợi rảnh).
-    fn tick_transfers(&mut self, cx: &mut Context<Self>) {
-        let max_parallel = self.settings.parallel_files.max(1) as usize;
-        let online = self.connection == Connection::Ready;
-        let moved = self
-            .data
-            .tick_transfers(SIM_DT, max_parallel, online, &mut self.sim_rng);
-        // Smart Upload: "phát hiện" tệp mới ở các thư mục đang theo dõi (xem `MockData::tick_smart_upload`).
-        let detected = self.data.tick_smart_upload(SIM_DT, &mut self.sim_rng);
-        // Menu Smart Upload đang mở: vẽ lại để dòng "x giây trước" chạy.
-        let refresh_menu = self.smart_menu_open && self.data.watch_count() > 0;
-        // Tiến độ "tải" bản cập nhật (banner / màn hình khóa).
-        let updating = self.tick_update(SIM_DT);
-        if moved || detected || refresh_menu || updating {
-            cx.notify();
-        }
-    }
-
-    // ── Kết nối ───────────────────────────────────────────────────────────
-
-    /// MOCK: bản debug bấm vào chấm trạng thái để thử cảnh mất mạng / có mạng lại.
-    pub(crate) fn toggle_mock_connection(&mut self, cx: &mut Context<Self>) {
-        self.connection = match self.connection {
-            Connection::Ready => Connection::Lost(NetError::Unreachable),
-            Connection::Lost(_) => Connection::Ready,
-        };
-        cx.notify();
-    }
-
-    /// Nút "Thử lại" trên dải mất kết nối. MOCK: luôn kết nối lại được sau một lúc.
-    pub(crate) fn retry_connection(&mut self, cx: &mut Context<Self>) {
-        if self.reconnecting || self.connection == Connection::Ready {
-            return;
-        }
-        self.reconnecting = true;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(RECONNECT_LATENCY).await;
-            let _ = this.update(cx, |this, cx| {
-                this.reconnecting = false;
-                this.connection = Connection::Ready;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    // ── Điều khiển chung ──────────────────────────────────────────────────
-
     pub(crate) fn toggle_queue(&mut self, cx: &mut Context<Self>) {
         self.queue_open = !self.queue_open;
         cx.notify();
     }
 
-    pub(crate) fn queue_pause_all(&mut self, cx: &mut Context<Self>) {
-        self.data.pause_all();
+    pub(crate) fn start_queue_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(backend) = self.backend.clone() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let snapshot = backend.call(|s| async move { s.queue().await }).await;
+                let alive = this.update_in(cx, |this, window, cx| {
+                    if let Ok(snapshot) = snapshot {
+                        this.apply_queue(snapshot, window, cx);
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(QUEUE_EVERY).await;
+            }
+        })
+        .detach();
+    }
+
+    fn apply_queue(&mut self, snapshot: QueueSnapshot, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session != Session::Ready {
+            return;
+        }
+        let connection = match snapshot.readiness {
+            Readiness::Offline => Connection::Lost(NetError::Unreachable),
+            _ => Connection::Ready,
+        };
+        if connection != self.connection {
+            let restored = connection == Connection::Ready;
+            self.connection = connection;
+            // Có mạng lại: nạp lại thứ đang xem.
+            if restored {
+                self.refresh_listing(window, cx);
+            }
+            cx.notify();
+        }
+
+        let paused = snapshot.queue.paused;
+        let tasks: Vec<TransferTask> = snapshot
+            .queue
+            .items
+            .into_iter()
+            .map(|item| task_from(item, paused))
+            .collect();
+        if tasks == self.data.tasks {
+            return;
+        }
+        let done = self.data.queue_counts().done;
+        self.data.tasks = tasks;
+        // Vừa có tác vụ xong: tệp mới đã nằm trên máy.
+        if self.data.queue_counts().done > done && self.layout.is_dual() {
+            self.refresh_local(window, cx);
+        }
         cx.notify();
     }
 
-    pub(crate) fn queue_resume_all(&mut self, cx: &mut Context<Self>) {
-        self.data.resume_all();
-        cx.notify();
+    /// Gửi một lệnh hàng đợi tới lõi; nhịp hỏi kế tiếp sẽ cập nhật giao diện.
+    fn queue_command(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        command: impl FnOnce(&Service) -> Result<()> + Send + 'static,
+    ) {
+        self.call_app(
+            window,
+            cx,
+            move |s| async move { command(&s) },
+            |this, result, window, cx| {
+                if let Err(err) = result {
+                    this.notify_error(&err, window, cx);
+                }
+            },
+        );
     }
 
-    pub(crate) fn queue_clear_finished(&mut self, cx: &mut Context<Self>) {
-        self.data.clear_finished();
-        cx.notify();
+    pub(crate) fn queue_pause_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, |s| s.pause_all());
     }
 
-    // ── Từng tác vụ ───────────────────────────────────────────────────────
-
-    pub(crate) fn task_pause(&mut self, id: u32, cx: &mut Context<Self>) {
-        self.data.pause_task(id);
-        cx.notify();
+    pub(crate) fn queue_resume_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // "Tiếp tục tất cả" chạy lại cả những tác vụ được tạm dừng riêng lẻ.
+        let paused: Vec<String> = self
+            .data
+            .tasks
+            .iter()
+            .filter(|t| t.status == TaskStatus::Paused)
+            .map(|t| t.id.to_string())
+            .collect();
+        self.queue_command(window, cx, move |s| {
+            s.resume_all()?;
+            paused.iter().try_for_each(|id| s.retry(id))
+        });
     }
 
-    pub(crate) fn task_resume(&mut self, id: u32, cx: &mut Context<Self>) {
-        self.data.resume_task(id);
-        cx.notify();
+    pub(crate) fn queue_clear_finished(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, |s| s.clear_finished().map(drop));
     }
 
-    pub(crate) fn task_retry(&mut self, id: u32, cx: &mut Context<Self>) {
-        self.data.retry_task(id);
-        cx.notify();
+    pub(crate) fn task_pause(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, move |s| s.pause(&id.to_string()));
     }
 
-    pub(crate) fn task_cancel(&mut self, id: u32, cx: &mut Context<Self>) {
-        self.data.cancel_task(id);
-        cx.notify();
+    pub(crate) fn task_resume(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, move |s| s.retry(&id.to_string()));
+    }
+
+    pub(crate) fn task_retry(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, move |s| s.retry(&id.to_string()));
+    }
+
+    pub(crate) fn task_cancel(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.queue_command(window, cx, move |s| s.stop(&id.to_string()));
+    }
+}
+
+/// `queue_paused`: hàng đợi đang tạm dừng toàn cục thì tác vụ chờ cũng là "tạm dừng".
+fn task_from(item: QueueItem, queue_paused: bool) -> TransferTask {
+    let status = match item.status {
+        "waiting" if queue_paused => TaskStatus::Paused,
+        "working" => TaskStatus::Running,
+        "paused" | "restored" | "held" => TaskStatus::Paused,
+        "completed" | "skipped" => TaskStatus::Done,
+        "failed" => TaskStatus::Failed,
+        "cancelled" => TaskStatus::Canceled,
+        _ => TaskStatus::Queued,
+    };
+    TransferTask {
+        id: item.id.parse().unwrap_or_default(),
+        name: item.name,
+        direction: if item.direction == "upload" {
+            Direction::Upload
+        } else {
+            Direction::Download
+        },
+        account: item.account,
+        total: item.total_bytes,
+        done: item.done_bytes,
+        speed: item.speed,
+        status,
+        note: item.error_msg,
     }
 }

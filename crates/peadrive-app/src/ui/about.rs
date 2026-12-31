@@ -1,5 +1,5 @@
 //! Hộp thoại Giới thiệu (bấm số phiên bản ở thanh trạng thái): tên, phiên bản, mô tả, kiểm tra cập nhật,
-//! và (DEV) các nút giả lập trạng thái cập nhật để thử banner / màn hình khóa.
+//! và liên kết chính sách quyền riêng tư.
 
 use gpui_kit::component::{
     Sizable as _, WindowExt as _,
@@ -10,8 +10,8 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::i18n::{Key, about_version, t};
-use crate::state::{MOCK_NEW_VERSION, UpdateState};
 use crate::ui::dialogs::dialog_footer;
+use crate::ui::login::PRIVACY_URL;
 use crate::ui::palette::Palette;
 
 impl PeaDriveApp {
@@ -38,16 +38,6 @@ impl PeaDriveApp {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             );
-
-            // Nút giả lập trạng thái cập nhật: đóng hộp thoại rồi đặt trạng thái.
-            let dev_button = |id: &'static str, label: &'static str, state: UpdateState| -> Button {
-                let view = view.clone();
-                Button::new(id).small().label(label).on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let state = state.clone();
-                    view.update(cx, |this, cx| this.set_update_state(state, window, cx));
-                })
-            };
 
             let header = h_flex()
                 .gap_4()
@@ -78,38 +68,6 @@ impl PeaDriveApp {
                         .child(div().text_sm().text_color(pal.muted_fg).child(version)),
                 );
 
-            let dev = v_flex()
-                .gap_2()
-                .pt_3()
-                .border_t_1()
-                .border_color(pal.border)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal.muted_fg)
-                        .child(t(lang, Key::DevSimulate).to_uppercase()),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(dev_button(
-                            "dev-available",
-                            t(lang, Key::DevAvailable),
-                            UpdateState::Available(MOCK_NEW_VERSION.to_string()),
-                        ))
-                        .child(dev_button(
-                            "dev-required",
-                            t(lang, Key::DevRequired),
-                            UpdateState::Required(MOCK_NEW_VERSION.to_string()),
-                        ))
-                        .child(dev_button(
-                            "dev-normal",
-                            t(lang, Key::DevNormal),
-                            UpdateState::UpToDate,
-                        )),
-                );
-
             let check_view = view.clone();
             dialog
                 .title(title)
@@ -130,14 +88,21 @@ impl PeaDriveApp {
                                 .text_color(pal.muted_fg)
                                 .child(format!("{} · {}", t(lang, Key::AboutBuilt), platform)),
                         )
-                        // Nút giả lập cập nhật chỉ có ở bản debug.
-                        .children(cfg!(debug_assertions).then_some(dev)),
+                        .child(
+                            h_flex().child(
+                                Button::new("about-privacy")
+                                    .link()
+                                    .small()
+                                    .label(t(lang, Key::PrivacyLink))
+                                    .on_click(|_, _, cx| cx.open_url(PRIVACY_URL)),
+                            ),
+                        ),
                 )
                 .footer(dialog_footer(vec![
                     Button::new("about-check")
                         .label(check_text)
                         .on_click(move |_, window, cx| {
-                            check_view.update(cx, |this, cx| this.check_for_updates(window, cx));
+                            check_view.update(cx, |this, cx| this.check_updates(true, window, cx));
                         }),
                     Button::new("about-close")
                         .primary()

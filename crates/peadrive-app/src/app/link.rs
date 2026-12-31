@@ -2,17 +2,14 @@
 //! chuyển nguồn trên header; link đã mở được giữ lại khi chuyển qua lại. Danh sách và mọi thao
 //! tác giống "Drive của tôi": chỉ bị khóa khi link không cho quyền.
 
-use std::time::Duration;
 
 use gpui_kit::*;
 
 use super::PeaDriveApp;
-use crate::data::{LinkSession, MockData};
-use crate::i18n::Key;
-use crate::state::{Connection, PaneKind, SortSpec};
-
-/// Thời gian "tải" giả lập khi mở một link.
-const LINK_LATENCY: Duration = Duration::from_millis(600);
+use crate::data::LinkSession;
+use peadrive_core::service::MyDriveSpot;
+use crate::i18n::{Key, t};
+use crate::state::{DriveArea, Connection, PaneKind, SortSpec};
 
 impl PeaDriveApp {
     /// Chuyển nguồn của khung Drive: "Drive của tôi" (`false`) hoặc Link Drive (`true`).
@@ -73,49 +70,92 @@ impl PeaDriveApp {
     /// Mở link trong ô dán (nút mũi tên hoặc phím Enter). Lỗi hiện ngay dưới ô.
     /// MOCK: `MockData::mount_link` sinh nội dung giả. Bản thật gọi Drive API bằng id lấy từ link (và
     /// báo lỗi quyền truy cập nếu bị từ chối).
+    /// Link trỏ vào Drive của chính mình (như bản cũ): mở đúng vị trí trong "Drive của tôi"
+    /// và đánh dấu tệp được trỏ tới.
+    fn open_in_my_drive(
+        &mut self,
+        spot: MyDriveSpot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.link_loading = false;
+        // Người dùng đã rời Link Drive trong lúc chờ thì thôi.
+        if !self.link_mode {
+            return;
+        }
+        self.release_focus(&self.link_input.clone(), window, cx);
+        self.link_mode = false;
+        self.area = DriveArea::MyDrive;
+        let folders = spot.crumbs.into_iter().map(|c| (c.id, c.name)).collect();
+        self.my_path = self.data.insert_folder_path(folders);
+        self.drive_list.sort = self.area.default_sort();
+        self.after_navigation(PaneKind::Drive, window, cx);
+        self.reveal = spot.select;
+    }
+
     pub(crate) fn open_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Đang nạp link trước thì bỏ qua: bấm lặp không làm spinner quay lại từ đầu.
         if !self.link_mode || self.link_loading {
             return;
         }
         self.set_active_pane(PaneKind::Drive, cx);
         let url = self.link_input.read(cx).value().trim().to_string();
-        let target = MockData::parse_link(&url);
-        self.link_error = match &target {
-            None => Some(Key::ErrInvalidLink),
-            Some(_) if self.connection != Connection::Ready => Some(Key::ErrOffline),
-            Some(_) => None,
+        let problem = if url.is_empty() {
+            Some(Key::ErrInvalidLink)
+        } else if self.connection != Connection::Ready {
+            Some(Key::ErrOffline)
+        } else {
+            None
         };
-        let (Some(target), None) = (target, self.link_error) else {
+        self.link_error = problem.map(|key| t(self.lang, key).into());
+        // Link hỏng / mất mạng: giữ nguyên link đang xem.
+        if problem.is_some() {
             cx.notify();
             return;
-        };
+        }
 
         self.set_link(None);
         self.link_loading = true;
         let serial = self.link_serial;
         self.after_navigation(PaneKind::Drive, window, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(LINK_LATENCY).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                // Đã mở link khác hoặc đổi tài khoản trong lúc chờ: bỏ kết quả này.
+
+        self.call_account(
+            window,
+            cx,
+            move |s| async move { s.open_link(&url).await },
+            move |this, result, window, cx| {
+                // Đã đổi link / tài khoản trong lúc chờ: bỏ kết quả cũ.
                 if this.link_serial != serial {
                     return;
                 }
-                let session = this.data.mount_link(&target);
-                this.set_link(Some(session));
+                let target = match result {
+                    Ok(target) => target,
+                    Err(err) => {
+                        this.link_loading = false;
+                        this.link_error = Some(this.core_error(&err, window, cx).into());
+                        return;
+                    }
+                };
+                if let Some(spot) = target.my_drive {
+                    this.open_in_my_drive(spot, window, cx);
+                    return;
+                }
+                let is_folder = target.entry.is_dir;
+                let root = this.data.mount_link(target.entry);
+                this.set_link(Some(LinkSession {
+                    root,
+                    is_folder,
+                    path: Vec::new(),
+                }));
                 this.link_owned_only = false;
-                // Đã chuyển về "Drive của tôi" trong lúc chờ: chỉ cất link, không đụng danh sách đang xem.
+                // Nạp xong mà người dùng đã chuyển sang khu vực khác thì không cướp tiêu điểm của họ.
                 if this.link_mode {
-                    // Link đã mở: trả bàn phím về danh sách để phím tắt dùng được ngay.
                     this.release_focus(&this.link_input.clone(), window, cx);
                     this.drive_list.sort = SortSpec::default();
                     this.after_navigation(PaneKind::Drive, window, cx);
-                } else {
-                    cx.notify();
                 }
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Nút "Dán từ bộ nhớ tạm" ở màn hình chờ: điền link vào ô rồi mở luôn.

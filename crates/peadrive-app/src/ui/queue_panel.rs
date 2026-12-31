@@ -22,7 +22,7 @@ use gpui_kit::*;
 use crate::app::PeaDriveApp;
 use crate::data::{Direction, TaskStatus, TransferTask};
 use crate::format::{format_eta, format_percent, format_size, format_speed};
-use crate::i18n::{Key, eta_left, net_error, queue_summary, t};
+use crate::i18n::{Key, eta_left, queue_summary, t};
 use crate::state::Connection;
 use crate::ui::icons;
 use crate::ui::palette::Palette;
@@ -81,8 +81,8 @@ impl PeaDriveApp {
                     false,
                     counts.running + counts.queued == 0,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.queue_pause_all(cx);
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.queue_pause_all(window, cx);
                 })),
             )
             .child(
@@ -94,8 +94,8 @@ impl PeaDriveApp {
                     false,
                     counts.paused == 0,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.queue_resume_all(cx);
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.queue_resume_all(window, cx);
                 })),
             )
             .child(
@@ -107,8 +107,8 @@ impl PeaDriveApp {
                     false,
                     counts.done + counts.canceled == 0,
                 )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.queue_clear_finished(cx);
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.queue_clear_finished(window, cx);
                 })),
             )
             .child(
@@ -179,7 +179,7 @@ impl PeaDriveApp {
             TaskStatus::Running => (pal.blue, pal.primary),
             TaskStatus::Paused => (pal.warning, pal.warning),
             TaskStatus::Done => (pal.success, pal.success),
-            TaskStatus::Failed(_) => (pal.danger, pal.danger),
+            TaskStatus::Failed => (pal.danger, pal.danger),
             TaskStatus::Canceled => (pal.muted_fg, pal.muted_fg),
         };
 
@@ -190,6 +190,8 @@ impl PeaDriveApp {
                 t(lang, Key::WaitingNetwork).to_string()
             }
             TaskStatus::Queued => t(lang, Key::StatusQueued).to_string(),
+            // Giai đoạn đặc biệt (chuẩn bị, kiểm tra MD5, copy dự phòng...) lõi báo sẵn.
+            TaskStatus::Running if !task.note.is_empty() => task.note.clone(),
             TaskStatus::Running => {
                 let running = t(lang, Key::StatusRunning);
                 match task.total.saturating_sub(task.done).checked_div(task.speed) {
@@ -200,9 +202,8 @@ impl PeaDriveApp {
             }
             TaskStatus::Paused => t(lang, Key::StatusPaused).to_string(),
             TaskStatus::Done => t(lang, Key::StatusDone).to_string(),
-            TaskStatus::Failed(error) => {
-                format!("{}: {}", t(lang, Key::StatusFailed), net_error(lang, *error))
-            }
+            TaskStatus::Failed if task.note.is_empty() => t(lang, Key::StatusFailed).to_string(),
+            TaskStatus::Failed => format!("{}: {}", t(lang, Key::StatusFailed), task.note),
             TaskStatus::Canceled => t(lang, Key::StatusCanceled).to_string(),
         };
         let speed_text = if task.status == TaskStatus::Running {
@@ -289,13 +290,13 @@ impl PeaDriveApp {
                 actions = actions
                     .child(
                         task_button(("task-pause", ix), icons::pause(), t(lang, Key::TaskPause))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.task_pause(id, cx);
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.task_pause(id, window, cx);
                             })),
                     )
                     .child(cancel_button(ix, t(lang, Key::Cancel)).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.task_cancel(id, cx);
+                        move |this, _, window, cx| {
+                            this.task_cancel(id, window, cx);
                         },
                     )));
             }
@@ -303,35 +304,35 @@ impl PeaDriveApp {
                 actions = actions
                     .child(
                         task_button(("task-resume", ix), icons::play(), t(lang, Key::TaskResume))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.task_resume(id, cx);
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.task_resume(id, window, cx);
                             })),
                     )
                     .child(cancel_button(ix, t(lang, Key::Cancel)).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.task_cancel(id, cx);
+                        move |this, _, window, cx| {
+                            this.task_cancel(id, window, cx);
                         },
                     )));
             }
-            TaskStatus::Failed(_) => {
+            TaskStatus::Failed => {
                 actions = actions
                     .child(
                         task_button(("task-retry", ix), icons::retry(), t(lang, Key::TaskRetry))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.task_retry(id, cx);
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.task_retry(id, window, cx);
                             })),
                     )
                     .child(cancel_button(ix, t(lang, Key::Cancel)).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.task_cancel(id, cx);
+                        move |this, _, window, cx| {
+                            this.task_cancel(id, window, cx);
                         },
                     )));
             }
             TaskStatus::Canceled => {
                 actions = actions.child(
                     task_button(("task-retry", ix), icons::retry(), t(lang, Key::TaskRetry))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.task_retry(id, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.task_retry(id, window, cx);
                         })),
                 );
             }

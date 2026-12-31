@@ -23,22 +23,24 @@ mod link;
 mod nav;
 mod queue;
 mod select;
+mod session;
 mod settings;
 mod smart;
 mod update;
 
 pub(crate) use actions::picked_paths;
+pub(crate) use session::Session;
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
-use crate::data::{
-    LinkSession, MockData, SimRng, START_DRIVE_PATH, START_LOCAL_PATH, START_LOCAL_VOLUME,
-};
+use crate::data::{LinkSession, Store};
+use peadrive_core::backend::Backend;
+
 use crate::i18n::{Key, Lang, t, tf};
 use crate::keys::APP_KEY_CONTEXT;
 use crate::prefs::UiPrefs;
@@ -81,8 +83,10 @@ pub struct PeaDriveApp {
     /// Tăng mỗi khi nội dung link đổi; kết quả đến muộn của một lượt mở cũ bị bỏ qua.
     pub(crate) link_serial: u64,
     pub(crate) link_loading: bool,
+    /// Id Drive của tệp cần chọn khi danh sách chứa nó nạp xong (mở link trỏ vào Drive của mình).
+    pub(crate) reveal: Option<String>,
     /// Lỗi của ô dán link (hiện ngay dưới ô), xóa khi người dùng sửa ô.
-    pub(crate) link_error: Option<Key>,
+    pub(crate) link_error: Option<SharedString>,
     // ── Khung Máy tính ──
     pub(crate) local_volume: usize,
     pub(crate) local_path: Vec<u32>,
@@ -98,7 +102,6 @@ pub struct PeaDriveApp {
     /// Thông số hiệu năng (Modal Cài đặt - Phần 7). Hàng đợi đã dùng `parallel_files`.
     pub(crate) settings: AppSettings,
     /// Bộ sinh số cho phần mô phỏng tiến trình.
-    pub(crate) sim_rng: SimRng,
     /// Số lượt quét tệp thả vào đang chạy nền.
     pub(crate) scanning: usize,
     // ── Phím tắt / cập nhật phiên bản ──
@@ -108,11 +111,24 @@ pub struct PeaDriveApp {
     /// Banner "có bản mới" đã bị ẩn ("Để sau")?
     pub(crate) update_dismissed: bool,
     /// Tiến độ "tải" bản cập nhật (None = chưa bắt đầu).
-    pub(crate) update_progress: Option<f32>,
     /// Tải xong, đang chờ khởi động lại.
-    pub(crate) update_ready: bool,
     // ── Dữ liệu (giả lập) ──
-    pub(crate) data: MockData,
+    pub(crate) data: Store,
+    /// `None` = lõi không khởi động được (lỗi hiện ở màn đăng nhập).
+    pub(crate) backend: Option<Arc<Backend>>,
+    pub(crate) session: Session,
+    /// Tăng mỗi khi đổi tài khoản / đăng xuất: kết quả nạp của phiên cũ bị bỏ.
+    pub(crate) epoch: u64,
+    /// Lượt đăng nhập đang chờ trình duyệt (tăng mỗi lượt để bỏ lượt đã huỷ).
+    pub(crate) login_serial: u64,
+    pub(crate) login_waiting: bool,
+    pub(crate) login_error: Option<SharedString>,
+    /// Đang đăng nhập thêm tài khoản (lớp phủ trên giao diện chính).
+    pub(crate) adding_account: bool,
+    /// Trang tải bản mới (lõi trả về).
+    pub(crate) update_url: String,
+    /// Thư mục tải về người dùng tự chọn (lưu trong `ui.json`).
+    pub(crate) custom_download_dir: Option<String>,
     // ── Ô tìm kiếm ──
     pub(crate) drive_search: Entity<InputState>,
     pub(crate) local_search: Entity<InputState>,
@@ -121,26 +137,36 @@ pub struct PeaDriveApp {
 impl PeaDriveApp {
     pub fn new(
         prefs: UiPrefs,
-        startup_error: Option<String>,
+        backend: Result<Arc<Backend>, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let lang = prefs.language;
-        if let Some(error) = startup_error {
-            // Hoãn một nhịp: lớp vẽ thông báo (`Root`) chỉ có sau khi view này được tạo xong.
-            cx.defer_in(window, move |this, window, cx| {
-                let message = tf(this.lang, Key::ErrBackend, &error);
-                window.push_notification(Notification::error(message).autohide(false), cx);
-            });
-        }
+        let (backend, login_error) = match backend {
+            Ok(backend) => (Some(backend), None),
+            Err(error) => (None, Some(tf(lang, Key::ErrBackend, &error).into())),
+        };
+
         let drive_search =
             Self::make_search_input(window, cx, lang, String::new(), PaneKind::Drive);
         let local_search =
             Self::make_search_input(window, cx, lang, String::new(), PaneKind::Local);
         let (link_input, link_sub) = Self::make_link_input(window, cx, lang, String::new());
-        Self::start_transfer_simulation(cx);
+
+        let mut data = Store::default();
+        if let Some(dir) = prefs.download_dir.clone() {
+            data.download_dir = dir;
+        }
+        // Thư mục riêng của app: nơi lưu dự phòng khi thư mục đích không ghi được.
+        data.fallback_dir = peadrive_core::paths::data_dir()
+            .map(|dir| dir.join("Downloads").display().to_string())
+            .unwrap_or_default();
+
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
+        // Hoãn một nhịp: lõi trả kết quả về view đã được tạo xong.
+        cx.defer_in(window, |this, window, cx| this.start_session(window, cx));
+
         Self {
             lang,
             dark: prefs.dark,
@@ -151,7 +177,7 @@ impl PeaDriveApp {
             },
             active_pane: PaneKind::Drive,
             area: DriveArea::default(),
-            my_path: START_DRIVE_PATH.to_vec(),
+            my_path: Vec::new(),
             shared_path: Vec::new(),
             owned_only: false,
             drive_list: ListState::default(),
@@ -164,10 +190,11 @@ impl PeaDriveApp {
             _link_sub: link_sub,
             link_serial: 0,
             link_loading: false,
+            reveal: None,
             link_error: None,
-            local_volume: START_LOCAL_VOLUME,
-            local_path: START_LOCAL_PATH.to_vec(),
-            local_show_drives: false,
+            local_volume: 0,
+            local_path: Vec::new(),
+            local_show_drives: true,
             local_list: ListState::default(),
             row_right_clicked: false,
             queue_open: false,
@@ -175,14 +202,20 @@ impl PeaDriveApp {
             connection: Connection::Ready,
             reconnecting: false,
             settings: AppSettings::default(),
-            sim_rng: SimRng::new(0x9E37_79B9_7F4A_7C15),
             scanning: 0,
             focus_handle,
             update: UpdateState::UpToDate,
             update_dismissed: false,
-            update_progress: None,
-            update_ready: false,
-            data: MockData::new(),
+            data,
+            backend,
+            session: Session::Starting,
+            epoch: 0,
+            login_serial: 0,
+            login_waiting: false,
+            login_error,
+            adding_account: false,
+            update_url: String::new(),
+            custom_download_dir: prefs.download_dir,
             drive_search,
             local_search,
         }
@@ -341,6 +374,9 @@ impl PeaDriveApp {
     pub(crate) fn toggle_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.layout = self.layout.toggled();
         self.save_prefs();
+        if self.layout.is_dual() {
+            self.refresh_local(window, cx);
+        }
         if !self.layout.is_dual() {
             self.release_focus(&self.local_search.clone(), window, cx);
             self.active_pane = PaneKind::Drive;
@@ -360,6 +396,7 @@ impl PeaDriveApp {
             dark: self.dark,
             language: self.lang,
             dual_column: self.layout.is_dual(),
+            download_dir: self.custom_download_dir.clone(),
         }
         .save();
     }
@@ -534,6 +571,12 @@ impl Render for PeaDriveApp {
                 .into_any_element();
         }
 
+        match self.session {
+            Session::Starting => return self.render_starting(pal),
+            Session::SignedOut => return self.render_sign_in(pal, false, cx),
+            Session::Ready => {}
+        }
+
         let dual = self.layout.is_dual();
 
         // Vùng làm việc chính: 1 pane (Drive) hoặc 2 pane (Drive | Máy tính).
@@ -586,6 +629,9 @@ impl Render for PeaDriveApp {
         }
         if self.smart_menu_open {
             root = root.child(self.render_smart_menu(pal, cx));
+        }
+        if self.adding_account {
+            root = root.child(self.render_sign_in(pal, true, cx));
         }
         root.into_any_element()
     }

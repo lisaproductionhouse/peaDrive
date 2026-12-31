@@ -35,7 +35,7 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         let opened = match kind {
-            PaneKind::Drive => self.drive_open_folder(id),
+            PaneKind::Drive => self.drive_open_folder(id, window, cx),
             PaneKind::Local => {
                 if self.local_show_drives {
                     return;
@@ -49,7 +49,7 @@ impl PeaDriveApp {
         }
     }
 
-    fn drive_open_folder(&mut self, id: u32) -> bool {
+    fn drive_open_folder(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Chế độ Link chỉ đi trong nội dung của link, không đụng tới đường dẫn của tài khoản.
         if self.link_mode {
             let Some(link) = self.link.as_mut() else {
@@ -64,27 +64,52 @@ impl PeaDriveApp {
             // Thư mục trong thùng rác phải khôi phục rồi mới mở được.
             DriveArea::Trash => return false,
             DriveArea::Starred | DriveArea::Storage => {
-                let path = self.data.path_to(id);
-                // Thư mục thuộc cây nào do mục ở NGOÀI CÙNG quyết định: trong thư mục của tôi có thể
-                // có mục người khác tạo, và ngược lại.
-                let in_my_drive = path
-                    .first()
-                    .and_then(|root| self.data.drive_item(*root))
-                    .is_none_or(|root| root.owner.is_me());
-                if in_my_drive {
-                    self.area = DriveArea::MyDrive;
-                    self.my_path = path;
-                } else {
-                    self.area = DriveArea::SharedWithMe;
-                    self.shared_path = path;
-                }
-                self.drive_list.sort = self.area.default_sort();
+                self.jump_to_folder(id, window, cx);
+                return false;
             }
         }
         true
     }
 
     /// Nút Quay lại: lên thư mục cha; ở gốc ổ đĩa (khung Máy tính) thì về danh sách ổ đĩa.
+    /// Mở một thư mục từ "Có gắn dấu sao" / "Bộ nhớ": nhảy tới đúng vị trí thật của nó.
+    fn jump_to_folder(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.data.drive_item(id) else {
+            return;
+        };
+        let drive_id = item.drive_id.clone();
+        let mine = item.owner.is_me();
+        let from = self.area;
+        self.call_account(
+            window,
+            cx,
+            move |s| async move { s.locate(&drive_id).await },
+            move |this, result, window, cx| {
+                let crumbs = match result {
+                    Ok(crumbs) => crumbs,
+                    Err(err) => return this.notify_error(&err, window, cx),
+                };
+                // Người dùng đã chuyển đi chỗ khác trong lúc chờ thì thôi.
+                if this.link_mode || this.area != from {
+                    return;
+                }
+                if let Some(crumbs) = crumbs {
+                    let folders = crumbs.into_iter().map(|c| (c.id, c.name)).collect();
+                    this.my_path = this.data.insert_folder_path(folders);
+                    this.area = DriveArea::MyDrive;
+                } else if mine {
+                    this.my_path = vec![id];
+                    this.area = DriveArea::MyDrive;
+                } else {
+                    this.shared_path = vec![id];
+                    this.area = DriveArea::SharedWithMe;
+                }
+                this.drive_list.sort = this.area.default_sort();
+                this.after_navigation(PaneKind::Drive, window, cx);
+            },
+        );
+    }
+
     pub(crate) fn go_back(&mut self, kind: PaneKind, window: &mut Window, cx: &mut Context<Self>) {
         match kind {
             PaneKind::Drive => {
@@ -157,6 +182,21 @@ impl PeaDriveApp {
         self.after_navigation(PaneKind::Local, window, cx);
     }
 
+    /// Mở thẳng một thư mục trên máy (lối tắt Desktop, Downloads...).
+    pub(crate) fn local_open_path(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((volume, folders)) = self.data.locate_local(path) {
+            self.local_volume = volume;
+            self.local_path = folders;
+            self.local_show_drives = false;
+            self.after_navigation(PaneKind::Local, window, cx);
+        }
+    }
+
     /// Lối tắt "Ổ đĩa" của khung Máy tính.
     pub(crate) fn local_toggle_drives(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.local_show_drives = !self.local_show_drives;
@@ -170,9 +210,17 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if kind == PaneKind::Drive {
+            self.reveal = None;
+        }
         self.clear_selection(kind);
         self.pane_list_mut(kind).scroll = UniformListScrollHandle::new();
         self.reset_search(kind, window, cx);
+        // Hiện ngay dữ liệu đang có, đồng thời nạp lại từ lõi.
+        match kind {
+            PaneKind::Drive => self.refresh_listing(window, cx),
+            PaneKind::Local => self.refresh_local(window, cx),
+        }
         cx.notify();
     }
 }

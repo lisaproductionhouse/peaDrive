@@ -1,7 +1,7 @@
 //! Khung "Máy tính" (chỉ hiện ở chế độ 2 cột): duyệt tệp cục bộ + danh sách ổ đĩa kèm dung lượng trống.
 //! Danh sách tệp dùng chung với khung Drive (`file_list.rs`).
 
-use gpui_kit::component::{
+use gpui_kit::component::{Icon, 
     Disableable as _, IconName, Selectable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
@@ -10,7 +10,7 @@ use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
 use crate::format::format_size;
-use crate::i18n::{Key, free_of, items, t, tf};
+use crate::i18n::{Key, Lang, free_of, items, t, tf};
 use crate::rows::Row;
 use crate::state::PaneKind;
 use crate::ui::drag::DragPayload;
@@ -67,13 +67,19 @@ impl PeaDriveApp {
                 label: t(lang, Key::Drives).to_string(),
                 on_click: None,
             });
-            items(lang, self.data.local_volumes.len())
+            items(lang, self.data.places.len() + self.data.local_volumes.len())
         } else {
             let volume_label = self
                 .data
                 .local_volumes
                 .get(self.local_volume)
-                .map(|v| format!("{} ({})", v.label, v.mount))
+                .map(|v| {
+                    if v.label == v.mount {
+                        v.label.clone()
+                    } else {
+                        format!("{} ({})", v.label, v.mount)
+                    }
+                })
                 .unwrap_or_default();
             crumbs.push(Crumb {
                 label: volume_label,
@@ -251,6 +257,31 @@ impl PeaDriveApp {
             .p_3()
             .gap_2();
 
+        // Lối tắt thư mục thường dùng (như bản cũ), cùng kiểu thẻ với ổ đĩa.
+        if !self.data.places.is_empty() {
+            let hover = pal.accent.opacity(0.5);
+            let shortcuts = self.data.places.iter().enumerate().map(|(ix, (name, path))| {
+                let path = path.clone();
+                h_flex()
+                    .id(("place", ix))
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .items_center()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(pal.border)
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .child(Icon::new(IconName::Folder).text_color(pal.muted_fg))
+                    .child(div().text_sm().child(place_label(lang, name)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.local_open_path(&path, window, cx);
+                    }))
+            });
+            body = body.child(h_flex().w_full().flex_none().flex_wrap().gap_2().children(shortcuts));
+        }
+
         for (ix, vol) in self.data.local_volumes.iter().enumerate() {
             let used = vol.total.saturating_sub(vol.free);
             let fraction = if vol.total == 0 {
@@ -296,7 +327,11 @@ impl PeaDriveApp {
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(format!("{} ({})", vol.label, vol.mount)),
+                                .child(if vol.label == vol.mount {
+                                    vol.label.clone()
+                                } else {
+                                    format!("{} ({})", vol.label, vol.mount)
+                                }),
                         )
                         .child(progress_bar(pal, fraction, bar_color))
                         .child(
@@ -311,4 +346,18 @@ impl PeaDriveApp {
         }
         body.into_any_element()
     }
+}
+
+/// Tên lối tắt theo ngôn ngữ (lõi trả tên tiếng Anh).
+fn place_label(lang: Lang, name: &str) -> &'static str {
+    let key = match name {
+        "Desktop" => Key::PlaceDesktop,
+        "Documents" => Key::PlaceDocuments,
+        "Downloads" => Key::PlaceDownloads,
+        "Pictures" => Key::PlacePictures,
+        "Music" => Key::PlaceMusic,
+        "Videos" => Key::PlaceVideos,
+        _ => Key::PlaceHome,
+    };
+    t(lang, key)
 }

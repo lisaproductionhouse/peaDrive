@@ -20,6 +20,8 @@ full-drive = ["peadrive-core/full-drive"]
 # Một dependency giao diện duy nhất: đã gồm GPUI, GPUI Base, GPUI Component và bộ icon mặc định.
 gpui-kit = "0.13"
 peadrive-core = { path = "../peadrive-core" }
+# Đổi giờ RFC 3339 của Drive / máy sang giờ địa phương.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

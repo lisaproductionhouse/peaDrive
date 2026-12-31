@@ -110,6 +110,7 @@ impl UpJob {
             total_bytes: self.size,
             speed,
             error_msg,
+            account: self.account.clone(),
         }
     }
 }
@@ -220,11 +221,30 @@ impl Uploader {
     }
 
     /// Thử lại / tiếp tục một tác vụ (Paused hoặc Failed). `false` nếu không có tác vụ tải lên nào mang ID này.
+    /// Tạm dừng riêng một tác vụ (chạy tiếp bằng `resume`).
+    pub fn pause(&self, id: JobId) {
+        let Some(job) = self.find(id) else { return };
+        let mut st = job.st.lock().unwrap();
+        match st.status {
+            JobStatus::Running => {
+                st.pending_hold = Hold::User;
+                if let Some(c) = &st.ctl {
+                    c.pause();
+                }
+            }
+            JobStatus::Queued => {
+                st.status = JobStatus::Paused;
+                st.hold = Hold::User;
+            }
+            _ => {}
+        }
+    }
+
     pub fn resume(&self, id: JobId) -> bool {
         let Some(job) = self.find(id) else { return false };
         {
             let mut st = job.st.lock().unwrap();
-            if matches!(st.status, JobStatus::Paused | JobStatus::Failed) {
+            if matches!(st.status, JobStatus::Paused | JobStatus::Failed | JobStatus::Cancelled) {
                 st.status = JobStatus::Queued;
                 st.hold = Hold::None;
                 st.error = None;

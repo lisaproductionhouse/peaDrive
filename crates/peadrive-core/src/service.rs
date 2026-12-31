@@ -536,6 +536,13 @@ impl Service {
 
     /// MỞ trình duyệt và trả về ngay; `await` kết quả để biết khi nào xong. Gọi lại lần nữa sẽ huỷ lần chờ trước.
     /// Tài khoản mới được thêm vào danh sách và trở thành tài khoản đang dùng.
+    /// Huỷ lượt đăng nhập đang chờ trình duyệt (đóng cổng loopback).
+    pub fn cancel_login(&self) {
+        if let Some(task) = self.login.lock().unwrap().take() {
+            task.abort();
+        }
+    }
+
     pub fn login(&self) -> Result<LoginTask> {
         self.gate()?;
         if !self.auth.config().is_configured() {
@@ -626,6 +633,41 @@ impl Service {
     }
 
     /// Chuyển vào thùng rác, hoặc xoá vĩnh viễn khi `permanent`. Trả về số mục.
+    /// Đưa các mục ra khỏi thùng rác.
+    pub async fn restore(&self, file_ids: &[String]) -> Result<usize> {
+        self.gate()?;
+        let c = self.client().await?;
+        for id in file_ids {
+            c.untrash(check_id(id)?).await?;
+        }
+        Ok(file_ids.len())
+    }
+
+    /// Chuỗi thư mục từ gốc "Drive của tôi" tới mục `file_id` (gồm cả nó nếu là thư mục).
+    /// `None` = mục không nằm trong Drive của tôi.
+    pub async fn locate(&self, file_id: &str) -> Result<Option<Vec<Crumb>>> {
+        self.gate()?;
+        let c = self.client().await?;
+        let r = DriveRef { id: check_id(file_id)?.to_string(), resource_key: None };
+        Ok(c.locate_in_my_drive(&r).await.map(|spot| {
+            spot.folders.into_iter().map(|(id, name)| Crumb { id, name, resource_key: None }).collect()
+        }))
+    }
+
+    /// Tạo thư mục trên máy, trả đường dẫn mới.
+    pub async fn local_mkdir(&self, parent: &str, name: &str) -> Result<String> {
+        self.gate()?;
+        let (parent, name) = (parent.to_string(), name.to_string());
+        local_task(move || local::mkdir(&parent, &name)).await
+    }
+
+    /// Đổi tên một tệp / thư mục trên máy, trả đường dẫn mới. Không ghi đè mục đã có.
+    pub async fn local_rename(&self, path: &str, name: &str) -> Result<String> {
+        self.gate()?;
+        let (path, name) = (path.to_string(), name.to_string());
+        local_task(move || local::rename(&path, &name)).await
+    }
+
     pub async fn delete(&self, file_ids: &[String], permanent: bool) -> Result<usize> {
         self.gate()?;
         let c = self.client().await?;
@@ -757,6 +799,20 @@ impl Service {
     }
 
     /// Thử lại / tiếp tục một tác vụ.
+    /// Tạm dừng riêng một tác vụ.
+    pub fn pause(&self, id: &str) -> Result<()> {
+        self.gate()?;
+        self.manager.pause(check_job_id(id)?);
+        Ok(())
+    }
+
+    /// Huỷ một tác vụ nhưng giữ lại trong hàng đợi (chạy lại được bằng `retry`).
+    pub fn stop(&self, id: &str) -> Result<()> {
+        self.gate()?;
+        self.manager.cancel(check_job_id(id)?);
+        Ok(())
+    }
+
     pub fn retry(&self, id: &str) -> Result<()> {
         self.gate()?;
         self.manager.resume(check_job_id(id)?);
@@ -827,6 +883,15 @@ impl Service {
     pub async fn shutdown(&self) {
         self.manager.shutdown().await;
     }
+}
+
+/// Chạy việc đĩa đồng bộ ngoài luồng async.
+async fn local_task(f: impl FnOnce() -> std::result::Result<std::path::PathBuf, String> + Send + 'static) -> Result<String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| msg(format!("tác vụ nền gặp lỗi: {e}")))?
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(msg)
 }
 
 #[cfg(test)]

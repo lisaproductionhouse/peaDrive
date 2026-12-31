@@ -101,7 +101,33 @@ impl PeaDriveApp {
                 this.toggle_columns(window, cx);
             }));
 
-        let lang_btn = Button::new("btn-lang")
+        let lang_btn = self.lang_button(cx);
+        let theme_btn = self.theme_button(cx);
+
+        h_flex()
+            .h(px(48.))
+            .w_full()
+            .flex_none()
+            // Lề trái đặt tâm avatar trùng tâm icon của rail (rail có viền phải 1px).
+            .pl(px((RAIL_WIDTH - 1.0 - AVATAR_SIZE) / 2.0))
+            .pr_3()
+            .gap_2()
+            .items_center()
+            .bg(pal.sidebar)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(h_flex().flex_none().gap_1().items_center().child(avatar).child(account_btn))
+            .child(self.render_source_bar(pal, cx))
+            .children(smart_indicator)
+            .child(lang_btn)
+            .child(theme_btn)
+            .child(layout_btn)
+            .into_any_element()
+    }
+
+    pub(crate) fn lang_button(&self, cx: &mut Context<Self>) -> Button {
+        let lang = self.lang;
+        Button::new("btn-lang")
             .ghost()
             .small()
             .icon(IconName::Globe)
@@ -112,9 +138,12 @@ impl PeaDriveApp {
                 this.rebuild_inputs(window, cx);
                 this.save_prefs();
                 cx.notify();
-            }));
+            }))
+    }
 
-        let theme_btn = Button::new("btn-theme")
+    pub(crate) fn theme_button(&self, cx: &mut Context<Self>) -> Button {
+        let lang = self.lang;
+        Button::new("btn-theme")
             .ghost()
             .small()
             .icon(if self.dark {
@@ -137,26 +166,6 @@ impl PeaDriveApp {
                 };
                 Theme::change(mode, Some(window), cx);
                 cx.notify();
-            }));
-
-        h_flex()
-            .h(px(48.))
-            .w_full()
-            .flex_none()
-            // Lề trái đặt tâm avatar trùng tâm icon của rail (rail có viền phải 1px).
-            .pl(px((RAIL_WIDTH - 1.0 - AVATAR_SIZE) / 2.0))
-            .pr_3()
-            .gap_2()
-            .items_center()
-            .bg(pal.sidebar)
-            .border_b_1()
-            .border_color(pal.border)
-            .child(h_flex().flex_none().gap_1().items_center().child(avatar).child(account_btn))
-            .child(self.render_source_bar(pal, cx))
-            .children(smart_indicator)
-            .child(lang_btn)
-            .child(theme_btn)
-            .child(layout_btn)
-            .into_any_element()
+            }))
     }
 }

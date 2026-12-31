@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use super::PeaDriveApp;
 use crate::data::{DestRoot, SmartConfig, SmartDest};
-use crate::i18n::{Key, smart_started, smart_stopped, t};
+use crate::i18n::{Key, smart_stopped, t};
 
 impl PeaDriveApp {
     pub(crate) fn toggle_smart_menu(&mut self, cx: &mut Context<Self>) {
@@ -74,13 +74,10 @@ impl PeaDriveApp {
             window.push_notification(Notification::warning(t(lang, Key::ErrNoFormat)), cx);
             return false;
         }
-        if !self.data.add_watch(source.clone(), config.kinds, config.dest) {
-            window.push_notification(Notification::warning(t(lang, Key::ErrAlreadyWatching)), cx);
-            return false;
-        }
-        window.push_notification(Notification::success(smart_started(lang, &source)), cx);
-        cx.notify();
-        true
+        // Bộ theo dõi thư mục của lõi nối ở bước sau.
+        let _ = (source, config.dest);
+        self.not_wired(window, cx);
+        false
     }
 
     /// Dừng theo dõi một thư mục (các tác vụ đã đưa vào hàng đợi vẫn giữ nguyên).

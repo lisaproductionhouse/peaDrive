@@ -70,7 +70,9 @@ impl PeaDriveApp {
                 cx,
             );
         }
+        self.custom_download_dir = Some(dir.clone());
         self.data.download_dir = dir;
+        self.save_prefs();
         cx.notify();
     }
 

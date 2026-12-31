@@ -56,18 +56,18 @@ fn main() {
             };
             Theme::change(mode, None, cx);
 
-            let startup_error = match &backend {
+            let backend = match backend {
                 Ok(backend) => {
-                    let backend = backend.clone();
+                    let on_quit = backend.clone();
                     // Chạy đồng bộ ngay trong callback: GPUI chỉ đợi các future thoát trong thời gian rất ngắn.
                     cx.on_app_quit(move |_| {
-                        backend.shutdown();
+                        on_quit.shutdown();
                         async {}
                     })
                     .detach();
-                    None
+                    Ok(backend)
                 }
-                Err(err) => Some(err.to_string()),
+                Err(err) => Err(err.to_string()),
             };
 
             let bounds = Bounds::centered(None, size(px(1200.), px(720.)), cx);
@@ -83,7 +83,7 @@ fn main() {
 
             // GPUI Kit 0.13: open_window trả về Task -> detach_and_log_err.
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| PeaDriveApp::new(prefs, startup_error, window, cx))
+                cx.new(|cx| PeaDriveApp::new(prefs, backend, window, cx))
             })
             .detach_and_log_err(cx);
         });

@@ -50,6 +50,27 @@ impl Lang {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
+    PlaceDesktop,
+    PlaceDocuments,
+    PlaceDownloads,
+    PlacePictures,
+    PlaceMusic,
+    PlaceVideos,
+    PlaceHome,
+    SignInDesc,
+    SignInGoogle,
+    SignInWaiting,
+    PrivacyNote,
+    PrivacyLink,
+    ListLoading,
+    ListFailed,
+    ListRetry,
+    NotWiredYet,
+    ToastAppOnly,
+    ErrUpdateCheck,
+    ConfirmShareTitle,
+    ConfirmShareDesc,
+    CreateLink,
     /// `{}` = lý do.
     ErrBackend,
     // Khu vực Drive
@@ -128,6 +149,7 @@ pub enum Key {
     ImportDesc,
     ImportPlaceholder,
     // Thông báo / lỗi
+    #[allow(dead_code)] // dùng khi nối hàng đợi / Smart Upload
     ToastQueued,
     ToastFolderCreated,
     ToastRenamed,
@@ -143,15 +165,11 @@ pub enum Key {
     Accounts,
     AddAccount,
     RemoveAccount,
-    AddAccountDesc,
-    SignIn,
     ConfirmRemoveTitle,
     ConfirmRemoveDesc,
     RemoveConfirmBtn,
     ToastAccountAdded,
     ToastAccountRemoved,
-    ErrInvalidEmail,
-    ErrAccountExists,
     // Link Drive
     LinkMode,
     TipLinkMode,
@@ -208,6 +226,7 @@ pub enum Key {
     SmartEmpty,
     ErrNoSource,
     ErrNoFormat,
+    #[allow(dead_code)] // dùng khi nối hàng đợi / Smart Upload
     ErrAlreadyWatching,
     // Cài đặt
     SettingsTitle,
@@ -232,13 +251,8 @@ pub enum Key {
     AboutBuilt,
     CheckUpdate,
     UpToDateMsg,
-    DevSimulate,
-    DevAvailable,
-    DevRequired,
-    DevNormal,
     UpdateNow,
     UpdateLater,
-    UpdateRestart,
     UpdateRequiredTitle,
     // Phím tắt & menu chuột phải
     Open,
@@ -401,6 +415,83 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Thư mục chưa đặt tên",
             "未命名文件夹",
         ],
+        Key::SignInDesc => [
+            "peaDrive opens your browser to sign in with Google. Come back here once you have granted access.",
+            "peaDrive mở trình duyệt để bạn đăng nhập tài khoản Google. Cấp quyền xong thì quay lại đây.",
+            "peaDrive 将打开浏览器让你登录 Google 账号，授权后请返回此处。",
+        ],
+        Key::SignInGoogle => [
+            "Sign in with Google",
+            "Đăng nhập bằng Google",
+            "使用 Google 账号登录",
+        ],
+        Key::SignInWaiting => [
+            "Waiting for you to sign in in the browser…",
+            "Đang chờ bạn đăng nhập trong trình duyệt…",
+            "正在等待你在浏览器中登录…",
+        ],
+        Key::PrivacyNote => [
+            "peaDrive processes your Google Drive files on your computer and does not send Drive data to any peaDrive server. peaDrive's use and transfer to any other app of information received from Google APIs will adhere to Google API Services User Data Policy, including the Limited Use requirements.",
+            "peaDrive xử lý file Google Drive ngay trên máy bạn và không gửi dữ liệu Drive tới máy chủ nào của peaDrive. Việc peaDrive sử dụng, và chuyển giao cho bất kỳ ứng dụng nào khác, thông tin nhận từ Google API sẽ tuân thủ Chính sách Dữ liệu Người dùng của Dịch vụ API Google (Google API Services User Data Policy), kể cả các yêu cầu Sử dụng Hạn chế (Limited Use).",
+            "peaDrive 在您的电脑本地处理 Google 云端硬盘文件，不会将云端硬盘数据发送到任何 peaDrive 服务器。peaDrive 对从 Google API 收到的信息的使用，以及向其他应用的转移，将遵守 Google API 服务用户数据政策，包括有限使用要求。",
+        ],
+        Key::PrivacyLink => [
+            "Privacy Policy",
+            "Chính sách quyền riêng tư",
+            "隐私政策",
+        ],
+        Key::ListLoading => [
+            "Loading…",
+            "Đang tải…",
+            "正在加载…",
+        ],
+        Key::ListFailed => [
+            "Couldn't load this list",
+            "Không tải được danh sách",
+            "无法加载列表",
+        ],
+        Key::ListRetry => [
+            "Try again",
+            "Thử lại",
+            "重试",
+        ],
+        Key::NotWiredYet => [
+            "Uploads and downloads aren't connected in this build yet.",
+            "Tải lên / tải xuống chưa được nối trong bản này.",
+            "此版本尚未接入上传和下载功能。",
+        ],
+        Key::ToastAppOnly => [
+            "This build can only change files that peaDrive created.",
+            "Bản này chỉ sửa được tệp do chính peaDrive tạo.",
+            "此版本只能修改由 peaDrive 创建的文件。",
+        ],
+        Key::ErrUpdateCheck => [
+            "Couldn't check for updates",
+            "Không kiểm tra được bản cập nhật",
+            "无法检查更新",
+        ],
+        Key::ConfirmShareTitle => [
+            "Create share link?",
+            "Tạo link chia sẻ?",
+            "创建分享链接？",
+        ],
+        Key::ConfirmShareDesc => [
+            "Anyone with the link can view {}.",
+            "Bất kỳ ai có link đều xem được {}.",
+            "任何拥有链接的人都可以查看{}。",
+        ],
+        Key::CreateLink => [
+            "Create link",
+            "Tạo link",
+            "创建链接",
+        ],
+        Key::PlaceDesktop => ["Desktop", "Màn hình nền", "桌面"],
+        Key::PlaceDocuments => ["Documents", "Tài liệu", "文档"],
+        Key::PlaceDownloads => ["Downloads", "Tải về", "下载"],
+        Key::PlacePictures => ["Pictures", "Ảnh", "图片"],
+        Key::PlaceMusic => ["Music", "Nhạc", "音乐"],
+        Key::PlaceVideos => ["Videos", "Video", "视频"],
+        Key::PlaceHome => ["Home folder", "Thư mục cá nhân", "主目录"],
         Key::ErrBackend => [
             "Could not start the transfer engine: {}",
             "Không khởi động được lõi truyền tải: {}",
@@ -495,12 +586,6 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::Accounts => ["Accounts", "Tài khoản", "账号"],
         Key::AddAccount => ["Add account", "Thêm tài khoản", "添加账号"],
         Key::RemoveAccount => ["Remove account", "Gỡ tài khoản", "移除账号"],
-        Key::AddAccountDesc => [
-            "Sign in with a Google account. A browser window will open to authorize peaDrive.",
-            "Đăng nhập bằng tài khoản Google. Trình duyệt sẽ mở để cấp quyền cho peaDrive.",
-            "使用 Google 账号登录，将打开浏览器为 peaDrive 授权。",
-        ],
-        Key::SignIn => ["Sign in with Google", "Đăng nhập với Google", "使用 Google 登录"],
         Key::ConfirmRemoveTitle => ["Remove {}?", "Gỡ tài khoản {}?", "移除账号 {}？"],
         Key::ConfirmRemoveDesc => [
             "The saved sign-in, queued transfers and watched folders of this account will be removed. Your files on Drive are not affected.",
@@ -510,16 +595,6 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::RemoveConfirmBtn => ["Remove", "Gỡ", "移除"],
         Key::ToastAccountAdded => ["Added {}", "Đã thêm tài khoản {}", "已添加账号 {}"],
         Key::ToastAccountRemoved => ["Removed {}", "Đã gỡ tài khoản {}", "已移除账号 {}"],
-        Key::ErrInvalidEmail => [
-            "Enter a valid email address",
-            "Nhập địa chỉ email hợp lệ",
-            "请输入有效的邮箱地址",
-        ],
-        Key::ErrAccountExists => [
-            "This account is already added",
-            "Tài khoản này đã được thêm",
-            "该账号已添加",
-        ],
 
         // ── Link Drive ───────────────────────────────────────────────
         Key::LinkMode => ["Link Drive", "Link Drive", "分享链接"],
@@ -726,17 +801,8 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Bạn đang dùng bản mới nhất",
             "已是最新版本",
         ],
-        Key::DevSimulate => ["Simulate (dev)", "Giả lập (dev)", "模拟（开发）"],
-        Key::DevAvailable => ["Update available", "Có bản mới", "有新版本"],
-        Key::DevRequired => ["Forced update", "Bắt buộc cập nhật", "强制更新"],
-        Key::DevNormal => ["Up to date", "Bản mới nhất", "最新版本"],
         Key::UpdateNow => ["Update now", "Cập nhật ngay", "立即更新"],
         Key::UpdateLater => ["Later", "Để sau", "稍后"],
-        Key::UpdateRestart => [
-            "Restart to finish",
-            "Khởi động lại để hoàn tất",
-            "重启以完成",
-        ],
         Key::UpdateRequiredTitle => [
             "Update required to continue",
             "Cần cập nhật để tiếp tục",
@@ -1080,6 +1146,7 @@ pub fn smart_status(lang: Lang, detected: u32, last: Option<&str>, secs: u32) ->
     }
 }
 
+#[allow(dead_code)] // dùng khi nối hàng đợi / Smart Upload
 pub fn smart_started(lang: Lang, path: &str) -> String {
     match lang {
         Lang::En => format!("Watching “{path}”"),
@@ -1146,13 +1213,6 @@ pub fn update_available(lang: Lang, version: &str) -> String {
     }
 }
 
-pub fn update_downloading(lang: Lang, percent: u32) -> String {
-    match lang {
-        Lang::En => format!("Downloading update… {percent}%"),
-        Lang::Vi => format!("Đang tải bản cập nhật… {percent}%"),
-        Lang::Zh => format!("正在下载更新… {percent}%"),
-    }
-}
 
 pub fn update_required_desc(lang: Lang, current: &str, new: &str) -> String {
     match lang {
@@ -1166,10 +1226,3 @@ pub fn update_required_desc(lang: Lang, current: &str, new: &str) -> String {
     }
 }
 
-pub fn update_done(lang: Lang, version: &str) -> String {
-    match lang {
-        Lang::En => format!("Updated to {version} (simulated)"),
-        Lang::Vi => format!("Đã cập nhật lên {version} (mô phỏng)"),
-        Lang::Zh => format!("已更新到 {version}（模拟）"),
-    }
-}

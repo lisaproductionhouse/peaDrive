@@ -74,6 +74,9 @@ impl Access {
 #[derive(Clone, Debug)]
 pub struct DriveItem {
     pub id: u32,
+    /// Id trên Drive; rỗng với thư mục ảo của link tới một tệp.
+    pub drive_id: String,
+    pub resource_key: Option<String>,
     /// Thư mục chứa mục này (`None` = ngoài cùng của cây).
     pub parent: Option<u32>,
     pub name: String,
@@ -87,17 +90,14 @@ pub struct DriveItem {
     pub owner: Owner,
     pub access: Access,
     pub starred: bool,
-    pub trashed: bool,
 }
 
 /// Một tệp hoặc thư mục trên máy tính.
 #[derive(Clone, Debug)]
 pub struct LocalEntry {
     pub id: u32,
-    /// Chỉ số ổ đĩa trong `MockData::local_volumes`.
-    pub volume: usize,
-    /// Thư mục chứa (`None` = gốc của ổ đĩa).
-    pub parent: Option<u32>,
+    /// Đường dẫn đầy đủ trên máy.
+    pub path: String,
     pub name: String,
     pub kind: ItemKind,
     pub ext: String,
@@ -117,9 +117,11 @@ pub struct LocalVolume {
 }
 
 /// Tài khoản Google đã lưu.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Account {
     pub id: u32,
+    /// Mã tài khoản trong lõi.
+    pub key: String,
     pub name: String,
     pub email: String,
     pub quota_used: u64,
@@ -133,6 +135,7 @@ pub enum Direction {
 }
 
 /// Lỗi mạng (giả lập). Giao diện dịch sang ngôn ngữ đang chọn (xem `i18n::net_error`).
+#[allow(dead_code)] // phần truyền tải / Smart Upload nối ở bước sau
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NetError {
     Timeout,
@@ -145,13 +148,12 @@ pub enum TaskStatus {
     Running,
     Paused,
     Done,
-    /// Lý do lỗi.
-    Failed(NetError),
+    Failed,
     Canceled,
 }
 
 /// Một tác vụ trong hàng đợi truyền tải.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TransferTask {
     pub id: u32,
     pub name: String,
@@ -163,6 +165,8 @@ pub struct TransferTask {
     /// Byte / giây.
     pub speed: u64,
     pub status: TaskStatus,
+    /// Lý do lỗi, hoặc giai đoạn đặc biệt đang chạy (kiểm tra MD5, copy dự phòng...).
+    pub note: String,
 }
 
 impl TransferTask {
@@ -181,6 +185,7 @@ impl TransferTask {
 }
 
 /// Một thư mục đang được Smart Upload theo dõi.
+#[allow(dead_code)] // phần truyền tải / Smart Upload nối ở bước sau
 #[derive(Clone, Debug)]
 pub struct SmartWatch {
     pub id: u32,
@@ -233,20 +238,6 @@ pub struct SmartConfig {
     pub dest: SmartDest,
 }
 
-/// Link Drive đã nhận dạng được, chưa tải nội dung.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct LinkTarget {
-    /// Link tới một thư mục (không phải một tệp)?
-    pub is_folder: bool,
-    /// Mã thư mục / tệp trong link.
-    pub token: String,
-    /// MOCK: link có `role=viewer` là link chỉ xem. Bản thật đọc quyền từ Drive API
-    /// (`capabilities` của từng mục).
-    pub view_only: bool,
-}
-
-/// Một link đã mở. Nội dung của link nằm ngay trong cây Drive, dưới thư mục `root`, nên tạo / đổi tên /
-/// thùng rác / tải dùng chung đường code với "Drive của tôi"; được làm gì do `access` của từng mục quyết định.
 #[derive(Clone, Debug)]
 pub struct LinkSession {
     /// Thư mục gốc của link (thư mục ảo nếu link tới một tệp); tên của nó là gốc của breadcrumb.

@@ -20,7 +20,6 @@ const INPUT_MIN_WIDTH: f32 = 140.0;
 impl PeaDriveApp {
     /// Nhận hết chỗ trống ở giữa header, nội dung canh trái.
     pub(crate) fn render_source_bar(&self, pal: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let lang = self.lang;
         let switch = h_flex()
             .flex_none()
             .p(px(2.))
@@ -45,8 +44,9 @@ impl PeaDriveApp {
         // Đang mở menu thả xuống thì ẩn lỗi để hai lớp nổi không chồng lên nhau.
         let error = self
             .link_error
+            .clone()
             .filter(|_| !self.account_menu_open && !self.smart_menu_open)
-            .map(|key| {
+            .map(|message| {
                 // `deferred`: vẽ sau phần nội dung bên dưới header, nhưng vẫn nằm dưới hộp thoại.
                 deferred(
                     div()
@@ -63,7 +63,7 @@ impl PeaDriveApp {
                         .whitespace_nowrap()
                         .text_xs()
                         .text_color(pal.danger)
-                        .child(t(lang, key)),
+                        .child(message),
                 )
                 .with_priority(1)
             });

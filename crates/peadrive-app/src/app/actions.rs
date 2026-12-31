@@ -13,17 +13,31 @@ use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
 
+use peadrive_core::service::DownloadRequest;
+
 use super::PeaDriveApp;
-use crate::data::{Direction, ItemKind};
+use super::settings::dir_is_writable;
+use crate::data::ItemKind;
 use crate::i18n::{
-    Key, fallback_desc, fallback_title, import_result, items, queued_to, restored, t, tf,
+    Key, fallback_desc, fallback_title, import_result, items, restored, t, tf, queued_to,
 };
 use crate::rows::{NameIndex, Row, split_name_list};
 use crate::state::{DriveArea, PaneKind};
 use crate::ui::dialogs::{ConfirmFn, NameSubmit};
 
+#[derive(Clone, Copy)]
+enum FileOp {
+    /// Bỏ vào thùng rác.
+    Trash,
+    Restore,
+    /// Xoá vĩnh viễn.
+    Delete,
+}
+
 /// Nơi một lượt tải xuống sẽ ghi.
 pub(crate) struct DownloadTarget {
+    /// Đường dẫn trên máy sẽ lưu vào.
+    pub(crate) path: String,
     /// Đường dẫn / tên thư mục hiển thị trong hộp thoại và thông báo.
     pub label: String,
     /// Có quyền ghi không? `false` => hỏi chuyển sang thư mục riêng của app.
@@ -91,7 +105,13 @@ impl PeaDriveApp {
     fn deny_view_only(&self, rows: &[Row], window: &mut Window, cx: &mut Context<Self>) -> bool {
         let denied = rows.iter().any(|r| !r.can_modify);
         if denied {
-            let message = t(self.lang, Key::ToastViewOnlyItem);
+            // Bản public chỉ sửa được tệp do chính peaDrive tạo (scope `drive.file`), như bản cũ.
+            let key = if cfg!(feature = "full-drive") {
+                Key::ToastViewOnlyItem
+            } else {
+                Key::ToastAppOnly
+            };
+            let message = t(self.lang, key);
             window.push_notification(Notification::warning(message), cx);
         }
         denied
@@ -161,20 +181,49 @@ impl PeaDriveApp {
             window.push_notification(Notification::error(message), cx);
             return false;
         }
+        let created = tf(lang, Key::ToastFolderCreated, &name);
         match kind {
             PaneKind::Drive => {
-                let parent = self.drive_folder();
-                self.data.create_drive_folder(parent, name.clone());
+                let parent = self
+                    .drive_folder()
+                    .and_then(|id| self.data.drive_item(id))
+                    .map(|item| item.drive_id.clone())
+                    .unwrap_or_else(|| "root".to_string());
+                self.call_account(
+                    window,
+                    cx,
+                    move |s| async move { s.mkdir(&name, &parent).await },
+                    move |this, result, window, cx| match result {
+                        Ok(_) => {
+                            window.push_notification(Notification::success(created), cx);
+                            this.refresh_listing(window, cx);
+                        }
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
             }
             PaneKind::Local => {
-                let parent = self.local_path.last().copied();
-                self.data
-                    .create_local_folder(self.local_volume, parent, name.clone());
+                let Some(parent) = self
+                    .data
+                    .local_folder_id(self.local_volume, self.local_path.last().copied())
+                    .and_then(|folder| self.data.local_path_of(folder))
+                else {
+                    return false;
+                };
+                self.call_app(
+                    window,
+                    cx,
+                    move |s| async move { s.local_mkdir(&parent, &name).await },
+                    move |this, result, window, cx| match result {
+                        Ok(_) => {
+                            window.push_notification(Notification::success(created), cx);
+                            this.refresh_local(window, cx);
+                        }
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
             }
         }
-        let message = tf(lang, Key::ToastFolderCreated, &name);
-        window.push_notification(Notification::success(message), cx);
-        cx.notify();
         true
     }
 
@@ -259,13 +308,44 @@ impl PeaDriveApp {
             window.push_notification(Notification::error(message), cx);
             return false;
         }
+        let renamed = tf(lang, Key::ToastRenamed, &name);
         match kind {
-            PaneKind::Drive => self.data.rename_drive_item(id, name.clone()),
-            PaneKind::Local => self.data.rename_local_entry(id, name.clone()),
+            PaneKind::Drive => {
+                let Some(drive_id) = self.data.drive_item(id).map(|i| i.drive_id.clone()) else {
+                    return true;
+                };
+                self.call_account(
+                    window,
+                    cx,
+                    move |s| async move { s.rename(&drive_id, &name).await.map(|()| name) },
+                    move |this, result, window, cx| match result {
+                        Ok(name) => {
+                            this.data.rename_drive_item(id, &name);
+                            window.push_notification(Notification::success(renamed), cx);
+                            this.refresh_listing(window, cx);
+                        }
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
+            }
+            PaneKind::Local => {
+                let Some(path) = self.data.local_entry(id).map(|e| e.path.clone()) else {
+                    return true;
+                };
+                self.call_app(
+                    window,
+                    cx,
+                    move |s| async move { s.local_rename(&path, &name).await },
+                    move |this, result, window, cx| match result {
+                        Ok(_) => {
+                            window.push_notification(Notification::success(renamed), cx);
+                            this.refresh_local(window, cx);
+                        }
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
+            }
         }
-        let message = tf(lang, Key::ToastRenamed, &name);
-        window.push_notification(Notification::success(message), cx);
-        cx.notify();
         true
     }
 
@@ -302,11 +382,51 @@ impl PeaDriveApp {
         if rows.is_empty() || self.deny_view_only(&rows, window, cx) {
             return;
         }
-        let links: Vec<(String, String)> = rows
+        let targets: Vec<(String, String)> = rows
             .iter()
-            .map(|r| (r.name.clone(), mock_share_link(r)))
+            .filter_map(|r| {
+                let item = self.data.drive_item(r.id)?;
+                Some((r.name.clone(), item.drive_id.clone()))
+            })
             .collect();
-        self.open_share_dialog(links, window, cx);
+        let lang = self.lang;
+        let what = match targets.as_slice() {
+            [(name, _)] => format!("“{name}”"),
+            _ => items(lang, targets.len()),
+        };
+        // Như bản cũ: hỏi trước, vì tạo link là cho bất kỳ ai có link đều xem được.
+        let on_ok: ConfirmFn = Rc::new(
+            move |this: &mut PeaDriveApp,
+                  window: &mut Window,
+                  cx: &mut Context<PeaDriveApp>| {
+                let targets = targets.clone();
+                this.call_account(
+                    window,
+                    cx,
+                    move |s| async move {
+                        let mut links = Vec::with_capacity(targets.len());
+                        for (name, id) in targets {
+                            links.push((name, s.share(&id).await?));
+                        }
+                        Ok(links)
+                    },
+                    |this, result, window, cx| match result {
+                        Ok(links) => this.open_share_dialog(links, window, cx),
+                        Err(err) => this.notify_error(&err, window, cx),
+                    },
+                );
+            },
+        );
+        self.open_confirm_dialog(
+            window,
+            cx,
+            t(lang, Key::ConfirmShareTitle).to_string(),
+            tf(lang, Key::ConfirmShareDesc, &what),
+            t(lang, Key::CreateLink),
+            t(lang, Key::Cancel),
+            false,
+            on_ok,
+        );
     }
 
     // ── Thùng rác ─────────────────────────────────────────────────────────
@@ -328,12 +448,8 @@ impl PeaDriveApp {
             move |this: &mut PeaDriveApp,
                   window: &mut Window,
                   cx: &mut Context<PeaDriveApp>| {
-                this.data.trash_drive_items(&ids);
-                this.drive_list.selected.clear();
-                this.prune_paths();
                 let message = tf(this.lang, Key::ToastTrashed, &count);
-                window.push_notification(Notification::success(message), cx);
-                cx.notify();
+                this.run_file_op(FileOp::Trash, ids.clone(), message, window, cx);
             }
         });
         self.open_confirm_dialog(
@@ -358,11 +474,8 @@ impl PeaDriveApp {
             return;
         }
         let ids: Vec<u32> = rows.iter().map(|r| r.id).collect();
-        let moved = self.data.restore_drive_items(&ids);
-        self.drive_list.selected.clear();
-        let message = restored(lang, &items(lang, ids.len()), moved);
-        window.push_notification(Notification::success(message), cx);
-        cx.notify();
+        let message = restored(lang, &items(lang, ids.len()), 0);
+        self.run_file_op(FileOp::Restore, ids, message, window, cx);
     }
 
     pub(crate) fn action_delete_forever(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -382,12 +495,8 @@ impl PeaDriveApp {
             move |this: &mut PeaDriveApp,
                   window: &mut Window,
                   cx: &mut Context<PeaDriveApp>| {
-                this.data.delete_drive_items(&ids);
-                this.drive_list.selected.clear();
-                this.prune_paths();
                 let message = tf(this.lang, Key::ToastDeleted, &count);
-                window.push_notification(Notification::success(message), cx);
-                cx.notify();
+                this.run_file_op(FileOp::Delete, ids.clone(), message, window, cx);
             }
         });
         self.open_confirm_dialog(
@@ -417,12 +526,8 @@ impl PeaDriveApp {
             move |this: &mut PeaDriveApp,
                   window: &mut Window,
                   cx: &mut Context<PeaDriveApp>| {
-                this.data.delete_drive_items(&ids);
-                this.drive_list.selected.clear();
-                this.prune_paths();
-                let message = t(this.lang, Key::ToastTrashEmptied);
-                window.push_notification(Notification::success(message), cx);
-                cx.notify();
+                let message = t(this.lang, Key::ToastTrashEmptied).to_string();
+                this.run_file_op(FileOp::Delete, ids.clone(), message, window, cx);
             },
         );
         self.open_confirm_dialog(
@@ -438,15 +543,76 @@ impl PeaDriveApp {
     }
 
     /// Sau khi xóa / bỏ vào thùng rác: đường dẫn đang mở không được trỏ vào thư mục không còn nữa.
-    fn prune_paths(&mut self) {
-        let mine = self.data.live_path_len(&self.my_path);
-        self.my_path.truncate(mine);
-        let shared = self.data.live_path_len(&self.shared_path);
-        self.shared_path.truncate(shared);
+    fn prune_paths(&mut self, removed: &[u32]) {
+        let cut = |path: &mut Vec<u32>| {
+            if let Some(ix) = path.iter().position(|id| removed.contains(id)) {
+                path.truncate(ix);
+            }
+        };
+        cut(&mut self.my_path);
+        cut(&mut self.shared_path);
         if let Some(link) = self.link.as_mut() {
-            let live = self.data.live_path_len(&link.path);
-            link.path.truncate(live);
+            cut(&mut link.path);
         }
+    }
+
+    /// Chạy một thao tác cho từng mục: mục hỏng (vd không đủ quyền) không chặn các mục còn lại.
+    fn run_file_op(
+        &mut self,
+        op: FileOp,
+        ids: Vec<u32>,
+        success: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let targets: Vec<(u32, String)> = ids
+            .iter()
+            .filter_map(|&id| Some((id, self.data.drive_item(id)?.drive_id.clone())))
+            .collect();
+        self.drive_list.selected.clear();
+        self.call_account(
+            window,
+            cx,
+            move |s| async move {
+                let mut done = Vec::with_capacity(targets.len());
+                let mut failure = None;
+                for (id, drive_id) in targets {
+                    let one = [drive_id];
+                    let result = match op {
+                        FileOp::Trash => s.delete(&one, false).await,
+                        FileOp::Restore => s.restore(&one).await,
+                        FileOp::Delete => s.delete(&one, true).await,
+                    };
+                    match result {
+                        Ok(_) => done.push(id),
+                        Err(err) => {
+                            failure.get_or_insert(err);
+                        }
+                    }
+                }
+                Ok((done, failure))
+            },
+            move |this, result, window, cx| {
+                let (done, failure) = match result {
+                    Ok(outcome) => outcome,
+                    Err(err) => return this.notify_error(&err, window, cx),
+                };
+                if !done.is_empty() {
+                    this.data.remove_drive_items(&done);
+                    this.prune_paths(&done);
+                }
+                match failure {
+                    Some(err) => this.notify_error(&err, window, cx),
+                    None => window.push_notification(Notification::success(success), cx),
+                }
+                this.refresh_listing(window, cx);
+            },
+        );
+    }
+
+    /// Phần truyền tải (tải lên / tải xuống) chưa nối vào lõi: báo rõ thay vì giả lập.
+    pub(crate) fn not_wired(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.push_notification(Notification::info(t(self.lang, Key::NotWiredYet)), cx);
     }
 
     // ── Tải xuống / tải lên (đưa vào hàng đợi) ────────────────────────────
@@ -468,14 +634,22 @@ impl PeaDriveApp {
     /// Nơi nút "Tải xuống" sẽ ghi.
     pub(crate) fn download_target(&self) -> DownloadTarget {
         if self.layout.is_dual() && !self.local_show_drives {
+            let path = self
+                .data
+                .local_folder_id(self.local_volume, self.local_path.last().copied())
+                .and_then(|folder| self.data.local_path_of(folder))
+                .unwrap_or_else(|| self.data.download_dir.clone());
             DownloadTarget {
                 label: self.local_dest_name(None),
-                writable: self.local_folder_writable(self.local_path.last().copied()),
+                writable: self.local_folder_writable(self.local_path.last().copied())
+                    && dir_is_writable(&path),
+                path,
             }
         } else {
             DownloadTarget {
                 label: self.data.download_dir.clone(),
                 writable: self.download_dir_writable(),
+                path: self.data.download_dir.clone(),
             }
         }
     }
@@ -499,7 +673,7 @@ impl PeaDriveApp {
         cx: &mut Context<Self>,
     ) {
         if target.writable {
-            self.enqueue_downloads(&rows, &target.label, window, cx);
+            self.enqueue_downloads(&rows, &target.path, window, cx);
             return;
         }
 
@@ -529,24 +703,42 @@ impl PeaDriveApp {
     fn enqueue_downloads(
         &mut self,
         rows: &[Row],
-        dest_label: &str,
+        dest: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let lang = self.lang;
-        let account = self.data.active_account().email.clone();
-        for row in rows {
-            let total = if row.is_folder() {
-                self.data.folder_size(row.id)
-            } else {
-                row.size.unwrap_or(0)
-            };
-            self.data
-                .enqueue(row.name.clone(), Direction::Download, account.clone(), total);
-        }
-        let message = queued_to(lang, &items(lang, rows.len()), dest_label);
-        window.push_notification(Notification::success(message), cx);
-        cx.notify();
+        let requests: Vec<DownloadRequest> = rows
+            .iter()
+            .filter_map(|r| self.data.drive_item(r.id))
+            .filter(|item| !item.drive_id.is_empty())
+            .map(|item| DownloadRequest {
+                id: item.drive_id.clone(),
+                resource_key: item.resource_key.clone(),
+            })
+            .collect();
+        let dest = dest.to_string();
+        self.call_app(
+            window,
+            cx,
+            move |s| async move {
+                let enqueued = s.download(&requests, &dest).await?;
+                Ok((enqueued, dest))
+            },
+            |this, result, window, cx| match result {
+                Ok((enqueued, dest)) => {
+                    if enqueued.added > 0 {
+                        let what = items(this.lang, enqueued.added);
+                        let message = queued_to(this.lang, &what, &dest);
+                        window.push_notification(Notification::success(message), cx);
+                    }
+                    // Mục bị bỏ qua (trùng, không tải được...): nói rõ vài cái đầu.
+                    for warning in enqueued.warnings.into_iter().take(3) {
+                        window.push_notification(Notification::warning(warning), cx);
+                    }
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
     }
 
     /// Tải các mục đang chọn ở khung Máy tính lên thư mục Drive đang mở.
@@ -559,24 +751,9 @@ impl PeaDriveApp {
             self.explain_add_block(window, cx);
             return;
         }
-        let lang = self.lang;
-        let rows = self.selected_rows(PaneKind::Local, cx);
-        if rows.is_empty() {
-            return;
+        if !self.selected_rows(PaneKind::Local, cx).is_empty() {
+            self.not_wired(window, cx);
         }
-        let account = self.data.active_account().email.clone();
-        for row in &rows {
-            let total = if row.is_folder() {
-                self.data.local_folder_size(row.id)
-            } else {
-                row.size.unwrap_or(0)
-            };
-            self.data
-                .enqueue(row.name.clone(), Direction::Upload, account.clone(), total);
-        }
-        let message = tf(lang, Key::ToastQueued, &items(lang, rows.len()));
-        window.push_notification(Notification::success(message), cx);
-        cx.notify();
     }
 
     // ── Chọn theo danh sách tên (.txt) ────────────────────────────────────
@@ -747,20 +924,6 @@ fn decode_utf16(bytes: &[u8], word: fn([u8; 2]) -> u16) -> Option<String> {
         .map(|pair| word([pair[0], pair[1]]))
         .collect();
     String::from_utf16(&units).ok()
-}
-
-/// Link chia sẻ giả lập (định dạng giống link Drive thật).
-fn mock_share_link(row: &Row) -> String {
-    let token = format!(
-        "1pea{:08X}Kq{:04x}",
-        row.id.wrapping_mul(2_654_435_761),
-        row.id
-    );
-    if row.is_folder() {
-        format!("https://drive.google.com/drive/folders/{token}?usp=sharing")
-    } else {
-        format!("https://drive.google.com/file/d/{token}/view?usp=sharing")
-    }
 }
 
 #[cfg(test)]
