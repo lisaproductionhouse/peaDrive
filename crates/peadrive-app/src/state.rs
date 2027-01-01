@@ -183,10 +183,18 @@ pub struct AppSettings {
     pub workers_per_file: u32,
     /// Kích thước mỗi khúc (chunk), MiB.
     pub chunk_mib: u32,
-    /// Bộ đệm vòng (ring buffer), MiB.
+    /// Bộ đệm vòng (ring buffer) của mỗi tệp, MiB.
     pub ring_buffer_mib: u32,
     /// Số tệp truyền song song.
     pub parallel_files: u32,
+    /// Tệp hết quota tải: copy vào Drive cá nhân rồi tải bản copy.
+    pub copy_fallback: bool,
+    /// Giữ bản copy đó lại sau khi tải xong.
+    pub keep_copy: bool,
+    /// So MD5 với Drive sau khi tải.
+    pub verify_md5: bool,
+    /// Mở app là tự chạy tiếp tác vụ dở, không hỏi.
+    pub auto_resume: bool,
 }
 
 impl Default for AppSettings {
@@ -196,6 +204,10 @@ impl Default for AppSettings {
             chunk_mib: 16,
             ring_buffer_mib: 64,
             parallel_files: 3,
+            copy_fallback: true,
+            keep_copy: false,
+            verify_md5: false,
+            auto_resume: false,
         }
     }
 }

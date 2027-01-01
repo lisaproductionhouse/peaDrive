@@ -55,10 +55,14 @@ pub fn version_api() -> String {
 pub struct Settings {
     /// Số worker tải chunk song song cho MỖI file (1..=32).
     pub workers: usize,
-    /// Kích thước chunk (MiB, 1..=128).
+    /// Kích thước chunk (MiB, 1..=256).
     pub chunk_mib: u64,
-    /// Dung lượng ring buffer của MỖI worker (MiB, làm tròn lên luỹ thừa 2). RAM tối đa ≈ workers × ring_mib.
-    pub ring_mib: usize,
+    /// Bộ đệm giữa mạng và đĩa cho MỖI file (MiB, 8..=1024), chia đều cho các worker.
+    /// RAM tối đa ≈ file_ring_mib × parallel_files.
+    pub file_ring_mib: usize,
+    /// Khoá của bản cũ (bộ đệm mỗi worker): chỉ đọc một lần để đổi sang `file_ring_mib`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ring_mib: Option<usize>,
     /// Số file tải đồng thời.
     pub parallel_files: usize,
     /// Số lần thử lại tối đa cho một chunk khi không có tiến triển.
@@ -76,10 +80,11 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            workers: 8,
+            workers: 4,
             chunk_mib: 16,
-            ring_mib: 8,
-            parallel_files: 2,
+            file_ring_mib: 64,
+            ring_mib: None,
+            parallel_files: 3,
             max_retries: 8,
             verify_md5: false,
             copy_fallback: true,
@@ -93,9 +98,13 @@ impl Settings {
     /// Ép các giá trị về khoảng hợp lệ.
     pub fn sanitized(mut self) -> Self {
         self.workers = self.workers.clamp(1, 32);
-        self.chunk_mib = self.chunk_mib.clamp(1, 128);
-        self.ring_mib = self.ring_mib.clamp(1, 128);
-        self.parallel_files = self.parallel_files.clamp(1, 8);
+        // Đổi giá trị của bản cũ: giữ nguyên lượng RAM mỗi file đã dùng.
+        if let Some(per_worker) = self.ring_mib.take() {
+            self.file_ring_mib = per_worker.saturating_mul(self.workers);
+        }
+        self.chunk_mib = self.chunk_mib.clamp(1, 256);
+        self.file_ring_mib = self.file_ring_mib.clamp(8, 1024);
+        self.parallel_files = self.parallel_files.clamp(1, 10);
         self.max_retries = self.max_retries.clamp(1, 30);
         self
     }
@@ -104,8 +113,11 @@ impl Settings {
         self.chunk_mib * MIB
     }
 
+    /// Bộ đệm của mỗi worker: phần chia của bộ đệm file, làm tròn XUỐNG luỹ thừa 2
+    /// (`ring::channel` làm tròn lên) để tổng không vượt mức đã chọn.
     pub fn ring_bytes(&self) -> usize {
-        self.ring_mib * MIB as usize
+        let share = self.file_ring_mib * MIB as usize / self.workers.max(1);
+        1 << share.max(64 * 1024).ilog2()
     }
 }
 
@@ -169,6 +181,19 @@ mod build_env;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ring_buffer_is_per_file_and_the_old_per_worker_value_is_converted() {
+        // `settings.json` của bản cũ (khoá camelCase): 8 worker × 4 MiB = 32 MiB mỗi file.
+        let old: Settings = serde_json::from_str(r#"{"workers":8,"ringMib":4}"#).unwrap();
+        let settings = old.sanitized();
+        assert_eq!((settings.file_ring_mib, settings.ring_mib), (32, None));
+        assert_eq!(settings.ring_bytes(), 4 * 1024 * 1024);
+        assert!(!serde_json::to_string(&settings).unwrap().contains("\"ringMib\""));
+        // Chia lẻ thì làm tròn xuống: 6 worker × 8 MiB không vượt 64 MiB.
+        let odd = Settings { workers: 6, ..Settings::default() };
+        assert_eq!(odd.ring_bytes(), 8 * 1024 * 1024);
+    }
 
     #[cfg(not(feature = "full-drive"))]
     #[test]

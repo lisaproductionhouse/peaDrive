@@ -4,6 +4,7 @@
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
+    switch::Switch,
     h_flex, v_flex,
 };
 use gpui_kit::*;
@@ -85,6 +86,60 @@ impl Field {
     }
 }
 
+/// Tuỳ chọn bật / tắt của bản cũ (quota & toàn vẹn) và tự tiếp tục tác vụ dở.
+#[derive(Clone, Copy)]
+enum Toggle {
+    CopyFallback,
+    KeepCopy,
+    VerifyMd5,
+    AutoResume,
+}
+
+impl Toggle {
+    const ALL: [Toggle; 4] = [
+        Toggle::CopyFallback,
+        Toggle::KeepCopy,
+        Toggle::VerifyMd5,
+        Toggle::AutoResume,
+    ];
+
+    fn get(self, s: &AppSettings) -> bool {
+        match self {
+            Toggle::CopyFallback => s.copy_fallback,
+            Toggle::KeepCopy => s.keep_copy,
+            Toggle::VerifyMd5 => s.verify_md5,
+            Toggle::AutoResume => s.auto_resume,
+        }
+    }
+
+    fn set(self, s: &mut AppSettings, on: bool) {
+        match self {
+            Toggle::CopyFallback => s.copy_fallback = on,
+            Toggle::KeepCopy => s.keep_copy = on,
+            Toggle::VerifyMd5 => s.verify_md5 = on,
+            Toggle::AutoResume => s.auto_resume = on,
+        }
+    }
+
+    fn title(self) -> Key {
+        match self {
+            Toggle::CopyFallback => Key::SetCopyFallback,
+            Toggle::KeepCopy => Key::SetKeepCopy,
+            Toggle::VerifyMd5 => Key::SetVerifyMd5,
+            Toggle::AutoResume => Key::SetAutoResume,
+        }
+    }
+
+    fn hint(self) -> Key {
+        match self {
+            Toggle::CopyFallback => Key::SetCopyFallbackHint,
+            Toggle::KeepCopy => Key::SetKeepCopyHint,
+            Toggle::VerifyMd5 => Key::SetVerifyMd5Hint,
+            Toggle::AutoResume => Key::SetAutoResumeHint,
+        }
+    }
+}
+
 pub struct SettingsForm {
     lang: Lang,
     /// Giao diện tối? (form là view riêng nên cần biết để chọn màu).
@@ -126,7 +181,7 @@ impl SettingsForm {
 }
 
 impl Render for SettingsForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = Palette::from_app(cx, self.dark);
         let lang = self.lang;
         // Số hiển thị bằng font đơn cách trong ô cố định bề rộng nên đổi giá trị không làm xô hàng.
@@ -174,7 +229,7 @@ impl Render for SettingsForm {
                     .items_center()
                     .justify_between()
                     .gap_4()
-                    .py_3()
+                    .py_2()
                     .border_b_1()
                     .border_color(pal.border.opacity(0.6))
                     .child(
@@ -199,13 +254,74 @@ impl Render for SettingsForm {
             );
         }
 
-        v_flex().w_full().child(rows).child(
+        // Ghi chú này nói về các thông số hiệu năng phía trên.
+        rows = rows.child(
             div()
-                .pt_3()
+                .pt_2()
                 .text_xs()
                 .text_color(pal.muted_fg)
                 .child(t(lang, Key::SetNote)),
-        )
+        );
+        rows = rows.child(
+            div()
+                .pt_3()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal.muted_fg)
+                .child(t(lang, Key::SetQuotaSection)),
+        );
+        for (ix, toggle) in Toggle::ALL.into_iter().enumerate() {
+            let checked = toggle.get(&self.values);
+            // "Giữ bản copy" chỉ có nghĩa khi có copy.
+            let disabled = matches!(toggle, Toggle::KeepCopy) && !self.values.copy_fallback;
+            rows = rows.child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(pal.border.opacity(0.6))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(t(lang, toggle.title())),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(pal.muted_fg)
+                                    .child(t(lang, toggle.hint())),
+                            ),
+                    )
+                    .child(
+                        Switch::new(("set-toggle", ix))
+                            .checked(checked)
+                            .disabled(disabled)
+                            .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                toggle.set(&mut this.values, *on);
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+
+        // Cửa sổ thấp (tối thiểu 640px) thì phần thân cuộn được, nút Lưu vẫn thấy.
+        let max_height = window.viewport_size().height - px(190.);
+        v_flex()
+            .id("settings-body")
+            .w_full()
+            .max_h(max_height)
+            .overflow_y_scroll()
+            .pr_2()
+            .child(rows)
     }
 }
 

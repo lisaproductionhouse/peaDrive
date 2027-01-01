@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::*;
+use peadrive_core::config::Settings;
 
 use super::{PeaDriveApp, picked_paths};
 use crate::i18n::{Key, download_dir_changed, t};
@@ -11,18 +12,44 @@ use crate::state::AppSettings;
 
 impl PeaDriveApp {
     /// Bấm "Lưu" trong Modal Cài đặt. `parallel_files` áp dụng ngay cho hàng đợi.
+    /// Đọc cài đặt đang dùng của lõi (`settings.json`).
+    pub(crate) fn load_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.call_app(
+            window,
+            cx,
+            |s| async move { s.settings() },
+            |this, result, _, _| {
+                if let Ok(view) = result {
+                    this.settings = from_core(&view.settings);
+                }
+            },
+        );
+    }
+
     pub(crate) fn save_settings(
         &mut self,
         values: AppSettings,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.settings = values;
-        window.push_notification(
-            Notification::success(t(self.lang, Key::ToastSettingsSaved)),
+        self.call_app(
+            window,
             cx,
+            move |s| async move {
+                // Đọc trước để không mất các khoá giao diện không hiện (số lần thử lại...).
+                let mut settings = s.settings()?.settings;
+                write_into(&values, &mut settings);
+                s.save_settings(settings)
+            },
+            |this, result, window, cx| match result {
+                Ok(view) => {
+                    this.settings = from_core(&view.settings);
+                    let message = t(this.lang, Key::ToastSettingsSaved);
+                    window.push_notification(Notification::success(message), cx);
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
         );
-        cx.notify();
     }
 
     // ── Thư mục tải về mặc định (chế độ 1 cột) ────────────────────────────
@@ -97,6 +124,30 @@ impl PeaDriveApp {
 
 /// Kiểm tra quyền ghi. Thư mục có thật: thử tạo một tệp tạm rồi xóa. Đường dẫn mock không có thật
 /// (dữ liệu giả lập): coi các thư mục hệ thống (Windows, Program Files) là không ghi được.
+fn from_core(settings: &Settings) -> AppSettings {
+    AppSettings {
+        workers_per_file: settings.workers as u32,
+        chunk_mib: settings.chunk_mib as u32,
+        ring_buffer_mib: settings.file_ring_mib as u32,
+        parallel_files: settings.parallel_files as u32,
+        copy_fallback: settings.copy_fallback,
+        keep_copy: settings.keep_copy,
+        verify_md5: settings.verify_md5,
+        auto_resume: settings.auto_resume,
+    }
+}
+
+fn write_into(values: &AppSettings, settings: &mut Settings) {
+    settings.workers = values.workers_per_file as usize;
+    settings.chunk_mib = values.chunk_mib.into();
+    settings.file_ring_mib = values.ring_buffer_mib as usize;
+    settings.parallel_files = values.parallel_files as usize;
+    settings.copy_fallback = values.copy_fallback;
+    settings.keep_copy = values.keep_copy;
+    settings.verify_md5 = values.verify_md5;
+    settings.auto_resume = values.auto_resume;
+}
+
 pub(crate) fn dir_is_writable(path: &str) -> bool {
     let dir = Path::new(path);
     if dir.is_dir() {

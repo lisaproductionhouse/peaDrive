@@ -370,7 +370,7 @@ async fn start(mock: Arc<Mock>) -> u16 {
 }
 
 fn settings() -> Settings {
-    Settings { workers: 4, chunk_mib: 1, ring_mib: 1, parallel_files: 2, max_retries: 6, verify_md5: true, ..Settings::default() }
+    Settings { workers: 4, chunk_mib: 1, file_ring_mib: 8, parallel_files: 2, max_retries: 6, verify_md5: true, ..Settings::default() }
 }
 
 fn manager(port: u16, data: &Path, s: Settings) -> Manager {

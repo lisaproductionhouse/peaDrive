@@ -50,6 +50,22 @@ impl Lang {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
+    SetQuotaSection,
+    SetCopyFallback,
+    SetCopyFallbackHint,
+    SetKeepCopy,
+    SetKeepCopyHint,
+    SetVerifyMd5,
+    SetVerifyMd5Hint,
+    SetAutoResume,
+    SetAutoResumeHint,
+    ResumeTitle,
+    ResumeDesc,
+    ResumeDescLeft,
+    ResumeDiscard,
+    ResumeLater,
+    ResumeAlways,
+    ResumeNow,
     ToastFoldersMade,
     ToastAllOnDrive,
     ToastUploadSkipped,
@@ -528,6 +544,86 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "peaDrive chỉ ghi được vào “Drive của tôi” và các thư mục do chính nó tạo (quyền drive.file), nên không tải lên thẳng vào “{}” được. Tải lên “{}” thay thế? Sau đó bạn có thể kéo các mục sang đúng chỗ trên Google Drive.",
             "peaDrive 只能写入“我的云端硬盘”以及它自己创建的文件夹（drive.file 权限），因此无法直接上传到“{}”。改为上传到“{}”吗？之后您可以在 Google 云端硬盘中把这些项目拖到正确的位置。",
         ],
+        Key::SetQuotaSection => [
+            "QUOTA & INTEGRITY",
+            "QUOTA & TOÀN VẸN",
+            "配额与完整性",
+        ],
+        Key::SetCopyFallback => [
+            "Copy when over download quota",
+            "Copy khi hết quota tải",
+            "超出下载配额时复制",
+        ],
+        Key::SetCopyFallbackHint => [
+            "When a file hits its download quota: copy it into your own Drive and download the copy (needs free space in your Drive)",
+            "Khi file hết quota tải: copy vào Drive cá nhân rồi tải bản copy (cần dung lượng trống trong Drive của bạn)",
+            "文件下载配额用尽时：复制到你自己的 Drive 再下载副本（需要 Drive 有可用空间）",
+        ],
+        Key::SetKeepCopy => [
+            "Keep the copy",
+            "Giữ bản copy",
+            "保留副本",
+        ],
+        Key::SetKeepCopyHint => [
+            "Keep the copy in Drive after downloading (default: delete)",
+            "Giữ lại bản copy trong Drive sau khi tải xong (mặc định: xoá)",
+            "下载完成后保留 Drive 中的副本（默认删除）",
+        ],
+        Key::SetVerifyMd5 => [
+            "Verify MD5",
+            "Kiểm tra MD5",
+            "校验 MD5",
+        ],
+        Key::SetVerifyMd5Hint => [
+            "Verify MD5 after download",
+            "Kiểm tra MD5 sau khi tải",
+            "下载后校验 MD5",
+        ],
+        Key::SetAutoResume => [
+            "Resume unfinished tasks",
+            "Tự chạy tiếp tác vụ dở",
+            "自动继续未完成任务",
+        ],
+        Key::SetAutoResumeHint => [
+            "Continue them at launch without asking",
+            "Mở lại app là chạy tiếp, không hỏi",
+            "启动时直接继续，不再询问",
+        ],
+        Key::ResumeTitle => [
+            "Resume previous session?",
+            "Tiếp tục phiên làm việc trước?",
+            "继续上次的会话？",
+        ],
+        Key::ResumeDesc => [
+            "peaDrive stopped with {} unfinished tasks last time. Transferred data is kept; resuming continues from where it stopped.",
+            "Lần trước peaDrive dừng khi còn {} tác vụ chưa xong. Phần đã truyền vẫn được giữ, tiếp tục sẽ chạy từ chỗ đã dừng.",
+            "上次 peaDrive 停止时还有 {} 个任务未完成。已传输的部分会保留，继续将从中断处接着传输。",
+        ],
+        Key::ResumeDescLeft => [
+            "peaDrive stopped with {} unfinished tasks last time (about {} left). Transferred data is kept; resuming continues from where it stopped.",
+            "Lần trước peaDrive dừng khi còn {} tác vụ chưa xong (còn khoảng {}). Phần đã truyền vẫn được giữ, tiếp tục sẽ chạy từ chỗ đã dừng.",
+            "上次 peaDrive 停止时还有 {} 个任务未完成（剩余约 {}）。已传输的部分会保留，继续将从中断处接着传输。",
+        ],
+        Key::ResumeDiscard => [
+            "Discard these tasks",
+            "Bỏ các tác vụ này",
+            "放弃这些任务",
+        ],
+        Key::ResumeLater => [
+            "Later",
+            "Để sau",
+            "稍后",
+        ],
+        Key::ResumeAlways => [
+            "Always resume",
+            "Luôn tự tiếp tục",
+            "始终自动继续",
+        ],
+        Key::ResumeNow => [
+            "Resume",
+            "Tiếp tục",
+            "继续",
+        ],
         Key::ErrBackend => [
             "Could not start the transfer engine: {}",
             "Không khởi động được lõi truyền tải: {}",
@@ -788,9 +884,9 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         ],
         Key::SetRing => ["Ring buffer", "Ring buffer", "环形缓冲区"],
         Key::SetRingHint => [
-            "Memory buffer between the disk and the network",
-            "Bộ đệm bộ nhớ giữa ổ đĩa và mạng",
-            "磁盘与网络之间的内存缓冲",
+            "Memory buffer between disk and network, per file",
+            "Bộ đệm bộ nhớ giữa ổ đĩa và mạng, cho mỗi tệp",
+            "磁盘与网络之间的内存缓冲（每个文件）",
         ],
         Key::SetParallel => ["Parallel files", "Số tệp tải song song", "并行文件数"],
         Key::SetParallelHint => [
@@ -1005,15 +1101,31 @@ pub fn and_more(lang: Lang, n: usize) -> String {
 }
 
 /// Chuỗi có một chỗ trống `{}` (ví dụ "Đã chọn {}").
-/// Hai chỗ trống lần lượt là thư mục bị từ chối và nơi sẽ tải vào.
-pub fn upload_fallback_desc(lang: Lang, blocked: &str, destination: &str) -> String {
-    let mut parts = t(lang, Key::FallbackUploadDesc).splitn(3, "{}");
+/// Điền lần lượt từng `{}` trong chuỗi của `key`.
+fn fill(lang: Lang, key: Key, args: &[&str]) -> String {
+    let mut parts = t(lang, key).splitn(args.len() + 1, "{}");
     let mut text = parts.next().unwrap_or_default().to_string();
-    for arg in [blocked, destination] {
+    for arg in args {
         text.push_str(arg);
         text.push_str(parts.next().unwrap_or_default());
     }
     text
+}
+
+/// Thư mục bị từ chối và nơi sẽ tải vào.
+pub fn upload_fallback_desc(lang: Lang, blocked: &str, destination: &str) -> String {
+    fill(lang, Key::FallbackUploadDesc, &[blocked, destination])
+}
+
+/// Tác vụ dở của lần mở trước; `bytes_left == 0` thì không nêu dung lượng.
+pub fn resume_message(lang: Lang, count: usize, bytes_left: u64) -> String {
+    let count = count.to_string();
+    if bytes_left == 0 {
+        fill(lang, Key::ResumeDesc, &[&count])
+    } else {
+        let left = crate::format::format_size(bytes_left, lang);
+        fill(lang, Key::ResumeDescLeft, &[&count, &left])
+    }
 }
 
 pub fn tf(lang: Lang, key: Key, arg: &str) -> String {

@@ -1,8 +1,8 @@
 # peaDrive — UI shell (GPUI Kit 0.13, dữ liệu giả lập)
 
 > **Trạng thái ghép với lõi (`peadrive-core`)**
-> - Đã nối: đăng nhập / nhiều tài khoản, dung lượng, duyệt Drive và máy tính (kèm lối tắt thư mục), Link Drive, tạo thư mục, đổi tên, chia sẻ, thùng rác, tải xuống, tải lên (kể cả kéo-thả) và hàng đợi, kiểm tra cập nhật, trạng thái mạng, lưu theme / ngôn ngữ / bố cục / thư mục tải về.
-> - Chưa nối: Smart Upload, cài đặt hiệu năng, khôi phục phiên.
+> - Đã nối: đăng nhập / nhiều tài khoản, dung lượng, duyệt Drive và máy tính (kèm lối tắt thư mục), Link Drive, tạo thư mục, đổi tên, chia sẻ, thùng rác, tải xuống, tải lên (kể cả kéo-thả) và hàng đợi, kiểm tra cập nhật, trạng thái mạng, lưu theme / ngôn ngữ / bố cục / thư mục tải về, Cài đặt (ring buffer là tổng mỗi tệp), hộp khôi phục phiên.
+> - Chưa nối: Smart Upload.
 > - Phần mô tả dữ liệu giả bên dưới là của bản giao diện ban đầu, sẽ cập nhật khi nối xong.
 
 Giao diện desktop cho trình quản lý / tải lên-xuống Google Drive. Hiện chỉ có UI + mock data.

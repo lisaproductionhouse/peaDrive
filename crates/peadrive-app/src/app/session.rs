@@ -109,6 +109,7 @@ impl PeaDriveApp {
             cx.notify();
             return;
         }
+        self.load_settings(window, cx);
         self.start_status_poll(window, cx);
         self.start_queue_poll(window, cx);
         self.load_local_roots(window, cx);
@@ -215,12 +216,15 @@ impl PeaDriveApp {
         }
         self.refresh_listing(window, cx);
         self.load_quota(window, cx);
+        self.check_restored_tasks(window, cx);
     }
 
     /// Về màn đăng nhập.
     fn leave_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.epoch += 1;
         self.session = Session::SignedOut;
+        // Đăng nhập lại thì hỏi lại về tác vụ dở (hộp thoại cũ vừa bị đóng).
+        self.restore_checked = false;
         self.account_menu_open = false;
         self.smart_menu_open = false;
         self.data.clear_drive();

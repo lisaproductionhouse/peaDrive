@@ -22,6 +22,7 @@ mod dnd;
 mod link;
 mod nav;
 mod queue;
+mod resume;
 mod select;
 mod session;
 mod settings;
@@ -88,6 +89,8 @@ pub struct PeaDriveApp {
     pub(crate) reveal: Option<String>,
     /// Vừa có tệp tải lên xong: cần nạp lại thư mục đang xem.
     pub(crate) drive_stale: bool,
+    /// Đã hỏi về tác vụ dở của lần mở trước.
+    pub(crate) restore_checked: bool,
     pub(crate) drive_refreshed: Option<std::time::Instant>,
     /// Lỗi của ô dán link (hiện ngay dưới ô), xóa khi người dùng sửa ô.
     pub(crate) link_error: Option<SharedString>,
@@ -196,6 +199,7 @@ impl PeaDriveApp {
             link_loading: false,
             reveal: None,
             drive_stale: false,
+            restore_checked: false,
             drive_refreshed: None,
             link_error: None,
             local_volume: 0,
