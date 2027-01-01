@@ -50,6 +50,12 @@ impl Lang {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
+    ToastFoldersMade,
+    ToastAllOnDrive,
+    ToastUploadSkipped,
+    FallbackUploadTitle,
+    FallbackUploadBtn,
+    FallbackUploadDesc,
     PlaceDesktop,
     PlaceDocuments,
     PlaceDownloads,
@@ -456,9 +462,9 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "重试",
         ],
         Key::NotWiredYet => [
-            "Uploads and downloads aren't connected in this build yet.",
-            "Tải lên / tải xuống chưa được nối trong bản này.",
-            "此版本尚未接入上传和下载功能。",
+            "Smart Upload isn't connected in this build yet.",
+            "Smart Upload chưa được nối trong bản này.",
+            "此版本尚未接入智能上传功能。",
         ],
         Key::ToastAppOnly => [
             "This build can only change files that peaDrive created.",
@@ -492,6 +498,36 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
         Key::PlaceMusic => ["Music", "Nhạc", "音乐"],
         Key::PlaceVideos => ["Videos", "Video", "视频"],
         Key::PlaceHome => ["Home folder", "Thư mục cá nhân", "主目录"],
+        Key::ToastFoldersMade => [
+            "Created {} folders on Drive",
+            "Đã tạo {} thư mục trên Drive",
+            "已在云端硬盘中创建 {} 个文件夹",
+        ],
+        Key::ToastAllOnDrive => [
+            "All {} files are already on Drive",
+            "Tất cả {} tệp đã có sẵn trên Drive",
+            "全部 {} 个文件已在云端硬盘中",
+        ],
+        Key::ToastUploadSkipped => [
+            "{} already on Drive",
+            "{} tệp đã có trên Drive",
+            "{} 个文件已在云端硬盘中",
+        ],
+        Key::FallbackUploadTitle => [
+            "This folder was not created by peaDrive",
+            "Thư mục này không do peaDrive tạo",
+            "此文件夹不是由 peaDrive 创建的",
+        ],
+        Key::FallbackUploadBtn => [
+            "Upload to the replacement folder",
+            "Tải lên thư mục thay thế",
+            "上传到替代文件夹",
+        ],
+        Key::FallbackUploadDesc => [
+            "peaDrive can only write to “My Drive” and to folders it created itself (drive.file permission), so it cannot upload straight into “{}”. Upload to “{}” instead? You can drag the items to the right place on Google Drive afterwards.",
+            "peaDrive chỉ ghi được vào “Drive của tôi” và các thư mục do chính nó tạo (quyền drive.file), nên không tải lên thẳng vào “{}” được. Tải lên “{}” thay thế? Sau đó bạn có thể kéo các mục sang đúng chỗ trên Google Drive.",
+            "peaDrive 只能写入“我的云端硬盘”以及它自己创建的文件夹（drive.file 权限），因此无法直接上传到“{}”。改为上传到“{}”吗？之后您可以在 Google 云端硬盘中把这些项目拖到正确的位置。",
+        ],
         Key::ErrBackend => [
             "Could not start the transfer engine: {}",
             "Không khởi động được lõi truyền tải: {}",
@@ -969,6 +1005,17 @@ pub fn and_more(lang: Lang, n: usize) -> String {
 }
 
 /// Chuỗi có một chỗ trống `{}` (ví dụ "Đã chọn {}").
+/// Hai chỗ trống lần lượt là thư mục bị từ chối và nơi sẽ tải vào.
+pub fn upload_fallback_desc(lang: Lang, blocked: &str, destination: &str) -> String {
+    let mut parts = t(lang, Key::FallbackUploadDesc).splitn(3, "{}");
+    let mut text = parts.next().unwrap_or_default().to_string();
+    for arg in [blocked, destination] {
+        text.push_str(arg);
+        text.push_str(parts.next().unwrap_or_default());
+    }
+    text
+}
+
 pub fn tf(lang: Lang, key: Key, arg: &str) -> String {
     t(lang, key).replace("{}", arg)
 }

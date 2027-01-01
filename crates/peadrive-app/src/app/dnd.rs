@@ -28,8 +28,16 @@ impl PeaDriveApp {
 
     /// Như trên, nhưng `dest` là dòng thư mục được thả lên (None = thư mục đang mở).
     pub(crate) fn drive_drop_block_reason_for(&self, dest: Option<u32>) -> Option<&'static str> {
-        self.drive_add_block(dest.or_else(|| self.drive_folder()))
+        self.drive_upload_block(dest.or_else(|| self.drive_folder()))
             .map(|key| t(self.lang, key))
+    }
+
+    /// Đường dẫn trên máy của các dòng được chọn ở khung Máy tính.
+    pub(crate) fn local_paths(&self, rows: &[Row]) -> Vec<PathBuf> {
+        rows.iter()
+            .filter_map(|r| self.data.local_entry(r.id))
+            .map(|e| PathBuf::from(&e.path))
+            .collect()
     }
 
     /// Có cho bắt đầu kéo các dòng của khung này không? Chỉ ở chế độ 2 cột (có nơi để thả);
@@ -87,10 +95,10 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.drive_can_add() {
-            self.explain_add_block(window, cx);
+        // Chốt thư mục đích ngay lúc bấm: người dùng có thể chuyển chỗ khác khi hộp chọn đang mở.
+        let Some(folder_id) = self.upload_target(None, window, cx) else {
             return;
-        }
+        };
         let lang = self.lang;
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: !folders,
@@ -101,7 +109,7 @@ impl PeaDriveApp {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = picked_paths(prompt.await);
             let _ = this.update_in(cx, |this, window, cx| match outcome {
-                Ok(Some(paths)) => this.drop_external_files(paths, None, window, cx),
+                Ok(Some(paths)) => this.upload_paths(paths, folder_id, window, cx),
                 Ok(None) => {}
                 Err(()) => {
                     let message = t(this.lang, Key::ErrPicker);
@@ -124,12 +132,8 @@ impl PeaDriveApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(reason) = self.drive_drop_block_reason_for(dest_folder) {
-            window.push_notification(Notification::warning(reason), cx);
-            return;
-        }
-        if !paths.is_empty() {
-            self.not_wired(window, cx);
+        if let Some(folder_id) = self.upload_target(dest_folder, window, cx) {
+            self.upload_paths(paths, folder_id, window, cx);
         }
     }
 
@@ -185,11 +189,8 @@ impl PeaDriveApp {
                 self.begin_download(rows, target, window, cx);
             }
             PaneKind::Drive => {
-                if let Some(reason) = self.drive_drop_block_reason_for(dest_folder) {
-                    window.push_notification(Notification::warning(reason), cx);
-                    return;
-                }
-                self.not_wired(window, cx);
+                let paths = self.local_paths(&rows);
+                self.drop_external_files(paths, dest_folder, window, cx);
             }
         }
         cx.notify();

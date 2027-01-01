@@ -25,6 +25,7 @@ mod queue;
 mod select;
 mod session;
 mod settings;
+mod upload;
 mod smart;
 mod update;
 
@@ -85,6 +86,9 @@ pub struct PeaDriveApp {
     pub(crate) link_loading: bool,
     /// Id Drive của tệp cần chọn khi danh sách chứa nó nạp xong (mở link trỏ vào Drive của mình).
     pub(crate) reveal: Option<String>,
+    /// Vừa có tệp tải lên xong: cần nạp lại thư mục đang xem.
+    pub(crate) drive_stale: bool,
+    pub(crate) drive_refreshed: Option<std::time::Instant>,
     /// Lỗi của ô dán link (hiện ngay dưới ô), xóa khi người dùng sửa ô.
     pub(crate) link_error: Option<SharedString>,
     // ── Khung Máy tính ──
@@ -191,6 +195,8 @@ impl PeaDriveApp {
             link_serial: 0,
             link_loading: false,
             reveal: None,
+            drive_stale: false,
+            drive_refreshed: None,
             link_error: None,
             local_volume: 0,
             local_path: Vec::new(),

@@ -425,7 +425,7 @@ impl PeaDriveApp {
                 _ => (
                     icons::my_drive(),
                     Key::EmptyFolder,
-                    self.drive_can_add().then_some(Key::EmptyFolderHint),
+                    self.drive_can_upload().then_some(Key::EmptyFolderHint),
                 ),
             }
         };
@@ -476,13 +476,14 @@ impl PeaDriveApp {
             }
             PaneKind::Drive if none => {
                 let can_add = self.drive_can_add();
+                let can_upload = self.drive_can_upload();
                 let new = Box::new(keys::NewFolder);
                 menu = add(menu, Key::NewFolder, icons::new_folder(), new, can_add);
                 let files = Box::new(keys::UploadFiles);
-                menu = add(menu, Key::Upload, icons::upload(), files, can_add);
+                menu = add(menu, Key::Upload, icons::upload(), files, can_upload);
                 let folders = Box::new(keys::UploadFolders);
                 let icon = icons::upload_folder();
-                menu = add(menu, Key::UploadFolder, icon, folders, can_add);
+                menu = add(menu, Key::UploadFolder, icon, folders, can_upload);
             }
             PaneKind::Drive => {
                 let download = Box::new(keys::DownloadSelected);
@@ -501,8 +502,8 @@ impl PeaDriveApp {
             }
             PaneKind::Local => {
                 let upload = Box::new(keys::UploadToDrive);
-                let can_add = self.drive_can_add();
-                menu = add(menu, Key::UploadToDrive, icons::upload(), upload, can_add);
+                let can_upload = self.drive_can_upload();
+                menu = add(menu, Key::UploadToDrive, icons::upload(), upload, can_upload);
                 let rename = Box::new(keys::RenameSelected);
                 menu = add(menu, Key::Rename, icons::rename(), rename, rename_one);
             }
@@ -651,7 +652,7 @@ impl PeaDriveApp {
         if row.is_folder() {
             let highlight = pal.primary.opacity(0.22);
             // Thư mục Drive không nhận được thì không sáng lên (thả vào vẫn báo lý do).
-            let accepts = kind == PaneKind::Local || self.drive_add_block(Some(id)).is_none();
+            let accepts = kind == PaneKind::Local || self.drive_upload_block(Some(id)).is_none();
             line = line
                 .on_drop(cx.listener(move |this, payload: &DragPayload, window, cx| {
                     this.drop_internal(payload, kind, Some(id), window, cx);

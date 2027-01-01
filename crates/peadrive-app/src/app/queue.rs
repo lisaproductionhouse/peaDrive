@@ -1,6 +1,7 @@
 //! Hàng đợi: hỏi lõi mỗi 0,5 giây (như bản cũ) và gửi lệnh tạm dừng / tiếp tục / huỷ / chạy lại.
 
-use std::time::Duration;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use peadrive_core::engine::QueueItem;
@@ -68,13 +69,38 @@ impl PeaDriveApp {
         if tasks == self.data.tasks {
             return;
         }
-        let done = self.data.queue_counts().done;
+        let downloaded = newly_done(&self.data.tasks, &tasks, Direction::Download);
+        if newly_done(&self.data.tasks, &tasks, Direction::Upload) {
+            self.drive_stale = true;
+        }
         self.data.tasks = tasks;
-        // Vừa có tác vụ xong: tệp mới đã nằm trên máy.
-        if self.data.queue_counts().done > done && self.layout.is_dual() {
+        // Vừa có tệp tải xuống xong: nó đã nằm trên máy.
+        if downloaded && self.layout.is_dual() {
             self.refresh_local(window, cx);
         }
+        self.refresh_after_uploads(window, cx);
         cx.notify();
+    }
+
+    /// Nạp lại thư mục Drive (và dung lượng) khi có tệp tải lên xong; còn đang tải thì tối đa 5 giây một lần.
+    fn refresh_after_uploads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.drive_stale {
+            return;
+        }
+        let uploading = self.data.tasks.iter().any(|t| {
+            t.direction == Direction::Upload
+                && matches!(t.status, TaskStatus::Running | TaskStatus::Queued)
+        });
+        let recent = self
+            .drive_refreshed
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(5));
+        if uploading && recent {
+            return;
+        }
+        self.drive_stale = false;
+        self.drive_refreshed = Some(Instant::now());
+        self.refresh_listing(window, cx);
+        self.load_quota(window, cx);
     }
 
     /// Gửi một lệnh hàng đợi tới lõi; nhịp hỏi kế tiếp sẽ cập nhật giao diện.
@@ -134,6 +160,13 @@ impl PeaDriveApp {
     pub(crate) fn task_cancel(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.queue_command(window, cx, move |s| s.stop(&id.to_string()));
     }
+}
+
+/// Có tác vụ theo hướng `direction` vừa chuyển sang hoàn tất so với lần hỏi trước.
+fn newly_done(before: &[TransferTask], now: &[TransferTask], direction: Direction) -> bool {
+    let done = |task: &&TransferTask| task.direction == direction && task.status == TaskStatus::Done;
+    let known: HashSet<u32> = before.iter().filter(done).map(|t| t.id).collect();
+    now.iter().filter(done).any(|t| !known.contains(&t.id))
 }
 
 /// `queue_paused`: hàng đợi đang tạm dừng toàn cục thì tác vụ chờ cũng là "tạm dừng".

@@ -610,7 +610,7 @@ impl PeaDriveApp {
         );
     }
 
-    /// Phần truyền tải (tải lên / tải xuống) chưa nối vào lõi: báo rõ thay vì giả lập.
+    /// Smart Upload chưa nối vào lõi: báo rõ thay vì giả lập.
     pub(crate) fn not_wired(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.push_notification(Notification::info(t(self.lang, Key::NotWiredYet)), cx);
     }
@@ -747,13 +747,12 @@ impl PeaDriveApp {
         if !self.layout.is_dual() || self.local_show_drives {
             return;
         }
-        if !self.drive_can_add() {
-            self.explain_add_block(window, cx);
+        let rows = self.selected_rows(PaneKind::Local, cx);
+        if rows.is_empty() {
             return;
         }
-        if !self.selected_rows(PaneKind::Local, cx).is_empty() {
-            self.not_wired(window, cx);
-        }
+        let paths = self.local_paths(&rows);
+        self.drop_external_files(paths, None, window, cx);
     }
 
     // ── Chọn theo danh sách tên (.txt) ────────────────────────────────────

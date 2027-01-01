@@ -190,7 +190,7 @@ impl PeaDriveApp {
         let can_add = self.local_can_add();
         let can_rename = selected.len() == 1 && selected[0].can_modify;
         // Tải lên cần có thư mục Drive đích đang mở và cho phép ghi.
-        let can_upload = !selected.is_empty() && self.drive_can_add();
+        let can_upload = !selected.is_empty() && self.drive_can_upload();
 
         vec![
             action_button(

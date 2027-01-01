@@ -235,6 +235,7 @@ impl PeaDriveApp {
         let can_modify = has_selection && selected.iter().all(|r| r.can_modify);
         // Tạo / tải lên: "Drive của tôi" hoặc link thư mục, ở thư mục có quyền sửa.
         let editable = self.drive_can_add();
+        let uploadable = self.drive_can_upload();
 
         if self.in_trash() {
             let has_trash = self.data.has_trash();
@@ -299,7 +300,7 @@ impl PeaDriveApp {
                 t(lang, Key::Upload),
                 t(lang, Key::Upload),
                 compact,
-                !editable,
+                !uploadable,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_upload(false, window, cx);
@@ -311,7 +312,7 @@ impl PeaDriveApp {
                 t(lang, Key::UploadFolderShort),
                 t(lang, Key::UploadFolder),
                 compact,
-                !editable,
+                !uploadable,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action_upload(true, window, cx);
