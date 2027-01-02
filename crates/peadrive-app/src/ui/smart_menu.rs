@@ -11,7 +11,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app::PeaDriveApp;
-use crate::i18n::{Key, smart_dest_label, smart_status, t};
+use crate::i18n::{Key, smart_dest_label, smart_status, smart_waiting, t};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::empty_state;
 
@@ -32,12 +32,15 @@ impl PeaDriveApp {
             let path_tip = watch.path.clone();
             let kinds = watch.kinds.join(" · ");
             let dest = smart_dest_label(lang, &watch.dest);
-            let status = smart_status(
+            let mut status = smart_status(
                 lang,
                 watch.detected,
                 watch.last_file.as_deref(),
-                watch.since_last as u32,
+                watch.since_last,
             );
+            if let Some(error) = &watch.error {
+                status = error.clone();
+            }
 
             let info = v_flex()
                 .flex_1()
@@ -65,7 +68,14 @@ impl PeaDriveApp {
                         .text_color(pal.muted_fg)
                         .truncate()
                         .child(status),
-                );
+                )
+                // Dòng riêng để không bị cắt: tệp mới còn phải "yên" 2 phút mới được tải.
+                .children((watch.waiting > 0).then(|| {
+                    div()
+                        .text_xs()
+                        .text_color(pal.muted_fg)
+                        .child(smart_waiting(lang, watch.waiting))
+                }));
 
             list = list.child(
                 h_flex()

@@ -185,8 +185,7 @@ impl TransferTask {
 }
 
 /// Một thư mục đang được Smart Upload theo dõi.
-#[allow(dead_code)] // phần truyền tải / Smart Upload nối ở bước sau
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SmartWatch {
     pub id: u32,
     /// Thư mục nguồn trên máy.
@@ -195,16 +194,16 @@ pub struct SmartWatch {
     pub kinds: Vec<String>,
     /// Thư mục Drive nhận tệp.
     pub dest: SmartDest,
-    /// Email tài khoản đã bật theo dõi (các tác vụ tải lên dùng tài khoản này).
-    pub account: String,
+    /// `false` = lần quét gần nhất bị lỗi.
     pub running: bool,
-    /// Số tệp mới đã phát hiện (và đưa vào hàng đợi).
+    /// Số tệp mới đã đưa vào hàng đợi.
     pub detected: u32,
     pub last_file: Option<String>,
     /// Giây kể từ lần phát hiện gần nhất.
-    pub since_last: f32,
-    /// MOCK: giây còn lại tới lần "phát hiện tệp mới" kế tiếp.
-    pub next_in: f32,
+    pub since_last: u32,
+    /// Tệp đúng định dạng nhưng chưa "yên" đủ 2 phút (hoặc đang bị khoá).
+    pub waiting: u64,
+    pub error: Option<String>,
 }
 
 /// Gốc của đường dẫn đích Smart Upload (để dịch tên gốc theo ngôn ngữ đang chọn).

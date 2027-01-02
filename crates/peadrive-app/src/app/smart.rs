@@ -6,7 +6,8 @@ use gpui_kit::*;
 
 use super::PeaDriveApp;
 use crate::data::{DestRoot, SmartConfig, SmartDest};
-use crate::i18n::{Key, smart_stopped, t};
+use crate::i18n::{Key, smart_started, smart_stopped, t};
+use crate::ui::smart_form::SmartUploadForm;
 
 impl PeaDriveApp {
     pub(crate) fn toggle_smart_menu(&mut self, cx: &mut Context<Self>) {
@@ -59,6 +60,29 @@ impl PeaDriveApp {
     }
 
     /// Bấm "Bắt đầu theo dõi" trong modal. Trả về `false` (giữ modal mở) nếu cấu hình chưa hợp lệ.
+    /// Nạp cây thư mục ghi được rồi cập nhật ô "Thư mục đích" của hộp thoại đang mở.
+    pub(crate) fn load_smart_folders(
+        &mut self,
+        form: Entity<SmartUploadForm>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.call_account(
+            window,
+            cx,
+            |s| async move { s.writable_folders().await },
+            move |this, result, window, cx| match result {
+                Ok(folders) => {
+                    this.data.set_folder_choices(folders);
+                    let choices = this.smart_dest_choices();
+                    form.update(cx, |form, cx| form.set_choices(choices, window, cx));
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
+    }
+
+    /// Bật theo dõi một thư mục. Trả `false` nếu thiếu thông tin (giữ hộp thoại mở).
     pub(crate) fn start_smart_upload(
         &mut self,
         config: SmartConfig,
@@ -70,40 +94,91 @@ impl PeaDriveApp {
             window.push_notification(Notification::warning(t(lang, Key::ErrNoSource)), cx);
             return false;
         };
+        let source = source.trim().to_string();
         if config.kinds.is_empty() {
             window.push_notification(Notification::warning(t(lang, Key::ErrNoFormat)), cx);
             return false;
         }
-        // Bộ theo dõi thư mục của lõi nối ở bước sau.
-        let _ = (source, config.dest);
-        self.not_wired(window, cx);
-        false
+        if self.data.watches.iter().any(|w| w.path == source) {
+            window.push_notification(Notification::warning(t(lang, Key::ErrAlreadyWatching)), cx);
+            return false;
+        }
+        let dest = config.dest;
+        let folder_id = match dest.folder {
+            None => "root".to_string(),
+            Some(id) => match self.data.drive_item(id) {
+                Some(item) => item.drive_id.clone(),
+                None => return false,
+            },
+        };
+        let kinds = config.kinds;
+        self.call_account(
+            window,
+            cx,
+            move |s| async move {
+                let started = s
+                    .smart_start(&folder_id, vec![source.clone()], kinds)
+                    .await?;
+                Ok((started, source))
+            },
+            move |this, result, window, cx| match result {
+                Ok((started, source)) => {
+                    this.data.remember_watch(&started.items, &source, dest);
+                    let message = smart_started(this.lang, &source);
+                    window.push_notification(Notification::success(message), cx);
+                    for warning in started.warnings {
+                        window.push_notification(Notification::warning(warning), cx);
+                    }
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
+        true
     }
 
-    /// Dừng theo dõi một thư mục (các tác vụ đã đưa vào hàng đợi vẫn giữ nguyên).
     pub(crate) fn stop_watch(&mut self, id: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang;
-        let path = self
+        let Some(path) = self
             .data
             .watches
             .iter()
             .find(|w| w.id == id)
-            .map(|w| w.path.clone());
-        self.data.stop_watch(id);
-        if let Some(path) = path {
-            window.push_notification(Notification::info(smart_stopped(lang, &path)), cx);
-        }
-        cx.notify();
+            .map(|w| w.path.clone())
+        else {
+            return;
+        };
+        self.call_app(
+            window,
+            cx,
+            move |s| async move { s.smart_stop(Some(&id.to_string())) },
+            move |this, result, window, cx| match result {
+                Ok(_) => {
+                    this.data.stop_watch(id);
+                    let message = smart_stopped(this.lang, &path);
+                    window.push_notification(Notification::info(message), cx);
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
     }
 
     pub(crate) fn stop_all_watches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lang = self.lang;
-        let paths: Vec<String> = self.data.watches.iter().map(|w| w.path.clone()).collect();
-        self.data.stop_all_watches();
         self.smart_menu_open = false;
-        for path in paths {
-            window.push_notification(Notification::info(smart_stopped(lang, &path)), cx);
-        }
+        let paths: Vec<String> = self.data.watches.iter().map(|w| w.path.clone()).collect();
+        self.call_app(
+            window,
+            cx,
+            |s| async move { s.smart_stop(None) },
+            move |this, result, window, cx| match result {
+                Ok(_) => {
+                    this.data.stop_all_watches();
+                    for path in paths {
+                        let message = smart_stopped(this.lang, &path);
+                        window.push_notification(Notification::info(message), cx);
+                    }
+                }
+                Err(err) => this.notify_error(&err, window, cx),
+            },
+        );
         cx.notify();
     }
 }

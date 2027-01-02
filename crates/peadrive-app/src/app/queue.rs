@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use peadrive_core::engine::QueueItem;
+use peadrive_core::engine::{QueueItem, WatchInfo};
 use peadrive_core::service::{QueueSnapshot, Readiness, Result, Service};
 
 use super::PeaDriveApp;
@@ -26,9 +26,15 @@ impl PeaDriveApp {
         };
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let snapshot = backend.call(|s| async move { s.queue().await }).await;
+                let snapshot = backend
+                    .call(|s| async move {
+                        let queue = s.queue().await?;
+                        Ok((queue, s.smart_list()?))
+                    })
+                    .await;
                 let alive = this.update_in(cx, |this, window, cx| {
-                    if let Ok(snapshot) = snapshot {
+                    if let Ok((snapshot, watches)) = snapshot {
+                        this.apply_watches(watches, cx);
                         this.apply_queue(snapshot, window, cx);
                     }
                 });
@@ -39,6 +45,15 @@ impl PeaDriveApp {
             }
         })
         .detach();
+    }
+
+    fn apply_watches(&mut self, watches: Vec<WatchInfo>, cx: &mut Context<Self>) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as i64);
+        if self.session == Session::Ready && self.data.set_watches(watches, now) {
+            cx.notify();
+        }
     }
 
     fn apply_queue(&mut self, snapshot: QueueSnapshot, window: &mut Window, cx: &mut Context<Self>) {

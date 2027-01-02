@@ -72,6 +72,10 @@ pub struct WatchInfo {
     pub waiting: u64,
     /// Lần quét gần nhất (mili-giây UNIX; 0 = chưa quét).
     pub last_scan: i64,
+    /// File mới nhất được đưa vào hàng đợi.
+    pub last_file: Option<String>,
+    /// Thời điểm đó (mili-giây UNIX; 0 = chưa có).
+    pub last_queued: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -83,6 +87,8 @@ struct WatchStats {
     queued: u64,
     waiting: u64,
     last_scan_ms: i64,
+    last_file: Option<String>,
+    last_queued_ms: i64,
     error: Option<String>,
 }
 
@@ -150,6 +156,8 @@ impl Watch {
             queued: s.queued,
             waiting: s.waiting,
             last_scan: s.last_scan_ms,
+            last_file: s.last_file,
+            last_queued: s.last_queued_ms,
             error: s.error,
         }
     }
@@ -172,8 +180,11 @@ impl Watch {
         self.stats.lock().unwrap().skipped += 1;
     }
 
-    fn add_queued(&self) {
-        self.stats.lock().unwrap().queued += 1;
+    fn add_queued(&self, name: &str) {
+        let mut s = self.stats.lock().unwrap();
+        s.queued += 1;
+        s.last_file = Some(name.to_string());
+        s.last_queued_ms = now_ms();
     }
 
     fn mark_seen(&self, c: &Candidate) {
@@ -447,7 +458,7 @@ async fn scan_once(up: &Arc<UpInner>, w: &Arc<Watch>) -> Result<()> {
             let spec = UpSpec { src: c.path.clone(), folder_id: folder_id.clone(), name: c.name.clone(), replace_id, min_age: Some(SMART_MIN_AGE), reconcile: true };
             uploader::enqueue(up, &w.account, spec, w.label_for(&rel), c.sig.size, Some(w.clone()));
             w.mark_seen(&c);
-            w.add_queued();
+            w.add_queued(&c.name);
         }
     }
     Ok(())

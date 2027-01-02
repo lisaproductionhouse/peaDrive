@@ -87,7 +87,6 @@ pub enum Key {
     ListLoading,
     ListFailed,
     ListRetry,
-    NotWiredYet,
     ToastAppOnly,
     ErrUpdateCheck,
     ConfirmShareTitle,
@@ -248,7 +247,6 @@ pub enum Key {
     SmartEmpty,
     ErrNoSource,
     ErrNoFormat,
-    #[allow(dead_code)] // dùng khi nối hàng đợi / Smart Upload
     ErrAlreadyWatching,
     // Cài đặt
     SettingsTitle,
@@ -476,11 +474,6 @@ pub fn t(lang: Lang, key: Key) -> &'static str {
             "Try again",
             "Thử lại",
             "重试",
-        ],
-        Key::NotWiredYet => [
-            "Smart Upload isn't connected in this build yet.",
-            "Smart Upload chưa được nối trong bản này.",
-            "此版本尚未接入智能上传功能。",
         ],
         Key::ToastAppOnly => [
             "This build can only change files that peaDrive created.",
@@ -1305,7 +1298,15 @@ pub fn smart_status(lang: Lang, detected: u32, last: Option<&str>, secs: u32) ->
     }
 }
 
-#[allow(dead_code)] // dùng khi nối hàng đợi / Smart Upload
+/// Tệp mới còn đang ghi dở / mới sửa: lõi đợi "yên" 2 phút rồi mới tải.
+pub fn smart_waiting(lang: Lang, n: u64) -> String {
+    match lang {
+        Lang::En => format!("{n} waiting (2 min without changes)"),
+        Lang::Vi => format!("{n} tệp đang chờ (cần yên 2 phút)"),
+        Lang::Zh => format!("{n} 个文件等待中（需 2 分钟无改动）"),
+    }
+}
+
 pub fn smart_started(lang: Lang, path: &str) -> String {
     match lang {
         Lang::En => format!("Watching “{path}”"),

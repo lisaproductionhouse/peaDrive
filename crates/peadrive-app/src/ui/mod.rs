@@ -18,7 +18,7 @@ pub mod login;
 mod nav;
 mod queue_panel;
 mod settings_form;
-mod smart_form;
+pub mod smart_form;
 mod smart_menu;
 mod source_bar;
 mod status_bar;

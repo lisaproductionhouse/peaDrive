@@ -54,6 +54,17 @@ pub struct DriveOwner {
     pub email_address: Option<String>,
 }
 
+/// Thư mục trong cây Drive (cho danh sách đích Smart Upload).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderNode {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parents: Vec<String>,
+    pub is_app_authorized: Option<bool>,
+}
+
 impl DriveFile {
     /// Chủ sở hữu để hiển thị: "Tên (email)", hoặc chỉ tên / chỉ email; `None` nếu Drive không báo.
     pub fn owner_label(&self) -> Option<String> {

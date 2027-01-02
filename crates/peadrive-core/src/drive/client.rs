@@ -9,7 +9,7 @@ use reqwest::{Client, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-use super::model::{About, DriveFile, FOLDER_MIME};
+use super::model::{About, DriveFile, FolderNode, FOLDER_MIME};
 use super::quota::{self, Class};
 use super::url::DriveRef;
 use crate::auth::{Grants, TokenSource};
@@ -345,6 +345,48 @@ impl DriveClient {
 
     /// `files.list` với truy vấn `q` bất kỳ (tự phân trang, gồm cả Shared Drive).
     /// `order_by`: khoá sắp xếp của Drive (vd. `quotaBytesUsed desc`); `max_items`: dừng khi đủ số mục.
+    /// Mọi thư mục chưa bỏ thùng rác (tối đa `max`), kèm thư mục cha.
+    pub async fn list_folders(&self, max: usize) -> Result<Vec<FolderNode>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Page {
+            #[serde(default)]
+            files: Vec<FolderNode>,
+            next_page_token: Option<String>,
+        }
+        let q = format!("mimeType = '{FOLDER_MIME}' and trashed = false");
+        let mut out = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let page: Page = self
+                .retrying(|| async {
+                    let url = format!("{}/files", self.base);
+                    let mut params: Vec<(&str, String)> = vec![
+                        ("q", q.clone()),
+                        ("fields", "nextPageToken,files(id,name,parents,isAppAuthorized)".into()),
+                        ("pageSize", "1000".into()),
+                        ("supportsAllDrives", "true".into()),
+                        ("includeItemsFromAllDrives", "true".into()),
+                    ];
+                    if let Some(t) = &token {
+                        params.push(("pageToken", t.clone()));
+                    }
+                    let r = self.send(&self.api, |c| c.get(&url).query(&params)).await?;
+                    self.json(r).await
+                })
+                .await?;
+            out.extend(page.files);
+            if out.len() >= max {
+                out.truncate(max);
+                return Ok(out);
+            }
+            match page.next_page_token {
+                Some(t) => token = Some(t),
+                None => return Ok(out),
+            }
+        }
+    }
+
     pub async fn list_query(&self, q: &str, key_for: Option<&DriveRef>, order_by: Option<&str>, max_items: usize) -> Result<Vec<DriveFile>> {
         let fields = format!("nextPageToken,files({FILE_FIELDS})");
         let mut out = Vec::new();

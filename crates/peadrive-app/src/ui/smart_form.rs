@@ -68,21 +68,7 @@ impl SmartUploadForm {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let items: Vec<DestItem> = choices
-            .iter()
-            .map(|dest| DestItem {
-                folder: dest.folder,
-                label: smart_dest_label(lang, dest).into(),
-            })
-            .collect();
-        let dest = cx.new(|cx| {
-            let selected = Some(IndexPath::new(default));
-            let mut state =
-                SelectState::new(SearchableVec::new(items), selected, window, cx).searchable(true);
-            // Đặt lại để danh sách cuộn sẵn tới thư mục đang chọn khi mở.
-            state.set_selected_index(selected, window, cx);
-            state
-        });
+        let dest = Self::dest_select(lang, &choices, default, window, cx);
         // Mặc định bật sẵn vài định dạng phổ biến.
         let selected: HashSet<&'static str> = ["MP4", "MOV", "ARW", "JPG"].into_iter().collect();
         Self {
@@ -98,6 +84,49 @@ impl SmartUploadForm {
     }
 
     /// Cấu hình hiện tại: đuôi đã bật (theo thứ tự Video, Ảnh) + đuôi tự nhập, không trùng.
+    fn dest_select(
+        lang: Lang,
+        choices: &[SmartDest],
+        selected: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> DestSelect {
+        let items: Vec<DestItem> = choices
+            .iter()
+            .map(|dest| DestItem {
+                folder: dest.folder,
+                label: smart_dest_label(lang, dest).into(),
+            })
+            .collect();
+        cx.new(|cx| {
+            let selected = Some(IndexPath::new(selected));
+            let mut state =
+                SelectState::new(SearchableVec::new(items), selected, window, cx).searchable(true);
+            // Đặt lại để danh sách cuộn sẵn tới thư mục đang chọn khi mở.
+            state.set_selected_index(selected, window, cx);
+            state
+        })
+    }
+
+    /// Cây thư mục vừa nạp xong: giữ lựa chọn của người dùng nếu họ đã đổi.
+    pub fn set_choices(
+        &mut self,
+        (choices, default): (Vec<SmartDest>, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let picked = self.dest.read(cx).selected_value().copied();
+        let untouched = picked == self.choices.get(self.default).map(|d| d.folder);
+        let selected = picked
+            .filter(|_| !untouched)
+            .and_then(|folder| choices.iter().position(|d| d.folder == folder))
+            .unwrap_or(default);
+        self.dest = Self::dest_select(self.lang, &choices, selected, window, cx);
+        self.choices = choices;
+        self.default = default;
+        cx.notify();
+    }
+
     pub fn config(&self, cx: &App) -> SmartConfig {
         let mut kinds: Vec<String> = VIDEO_KINDS
             .iter()
@@ -348,6 +377,7 @@ impl PeaDriveApp {
             InputState::new(window, cx).placeholder(t(lang, Key::SmartCustomPlaceholder))
         });
         let form = cx.new(|cx| SmartUploadForm::new(lang, dark, choices, custom, window, cx));
+        self.load_smart_folders(form.clone(), window, cx);
 
         let title = t(lang, Key::SmartUpload);
         let cancel_text = t(lang, Key::Cancel);

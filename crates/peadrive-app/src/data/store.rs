@@ -7,7 +7,8 @@ use std::path::Path;
 use chrono::{DateTime, Local};
 use peadrive_core::auth::AccountList;
 use peadrive_core::local::LocalListing;
-use peadrive_core::service::DriveEntry;
+use peadrive_core::engine::WatchInfo;
+use peadrive_core::service::{DriveEntry, FolderChoice};
 
 use super::models::*;
 use crate::state::DriveArea;
@@ -115,6 +116,10 @@ pub struct Store {
     /// Hàng đợi truyền tải và các lượt theo dõi Smart Upload (nối ở bước sau).
     pub tasks: Vec<TransferTask>,
     pub watches: Vec<SmartWatch>,
+    /// Đích người dùng chọn cho từng lượt theo dõi (lõi chỉ trả nhãn tiếng Việt).
+    watch_dests: HashMap<u32, SmartDest>,
+    /// Thư mục ghi được cho Smart Upload: (trong Drive của tôi, id, đường dẫn).
+    folder_choices: Vec<(bool, u32, Vec<String>)>,
     revision: u64,
 }
 
@@ -189,6 +194,7 @@ impl Store {
     pub fn clear_drive(&mut self) {
         self.drive.clear();
         self.listings.clear();
+        self.folder_choices.clear();
         self.bump();
     }
 
@@ -335,9 +341,38 @@ impl Store {
         ids
     }
 
-    /// Thư mục đích cho Smart Upload (nạp cây thư mục ở bước sau).
-    pub fn writable_folders(&self, _mine: bool) -> Vec<(u32, Vec<String>)> {
-        Vec::new()
+    /// Ghi danh sách thư mục đích vừa dò được (mỗi mục là một thư mục mở được).
+    pub fn set_folder_choices(&mut self, folders: Vec<FolderChoice>) {
+        self.folder_choices = folders
+            .into_iter()
+            .map(|folder| {
+                let id = self.ids.drive(&folder.id);
+                let name = folder.names.last().cloned().unwrap_or_default();
+                self.drive.entry(id).or_insert_with(|| DriveItem {
+                    id,
+                    drive_id: folder.id,
+                    resource_key: None,
+                    parent: None,
+                    name,
+                    kind: ItemKind::Folder,
+                    ext: String::new(),
+                    size: None,
+                    modified: String::new(),
+                    owner: Owner::Me,
+                    access: Access::Owner,
+                    starred: false,
+                });
+                (folder.mine, id, folder.names)
+            })
+            .collect();
+    }
+
+    pub fn writable_folders(&self, mine: bool) -> Vec<(u32, Vec<String>)> {
+        self.folder_choices
+            .iter()
+            .filter(|(in_mine, ..)| *in_mine == mine)
+            .map(|(_, id, names)| (*id, names.clone()))
+            .collect()
     }
 
     // ── Trên máy ──────────────────────────────────────────────────────────
@@ -528,6 +563,53 @@ impl Store {
             }
         }
         counts
+    }
+
+    /// Nhớ đích đã chọn cho lượt theo dõi vừa bật (lượt mới nhất của thư mục nguồn này).
+    pub fn remember_watch(&mut self, watches: &[WatchInfo], source: &str, mut dest: SmartDest) {
+        let Some(id) = watches
+            .iter()
+            .filter(|w| w.source == source)
+            .filter_map(|w| w.id.parse().ok())
+            .max()
+        else {
+            return;
+        };
+        // Lõi tạo thư mục con trùng tên thư mục nguồn bên trong đích.
+        if let Some(name) = Path::new(source).file_name() {
+            dest.names.push(name.to_string_lossy().into_owned());
+        }
+        self.watch_dests.insert(id, dest);
+    }
+
+    /// Cập nhật danh sách theo dõi từ lõi; trả `true` nếu có thay đổi để vẽ lại.
+    pub fn set_watches(&mut self, watches: Vec<WatchInfo>, now_ms: i64) -> bool {
+        let next: Vec<SmartWatch> = watches
+            .into_iter()
+            .map(|w| {
+                let id = w.id.parse().unwrap_or_default();
+                let since_last = if w.last_queued > 0 {
+                    u32::try_from((now_ms - w.last_queued).max(0) / 1000).unwrap_or(u32::MAX)
+                } else {
+                    0
+                };
+                SmartWatch {
+                    id,
+                    path: w.source,
+                    kinds: w.extensions.iter().map(|e| e.to_uppercase()).collect(),
+                    dest: self.watch_dests.get(&id).cloned().unwrap_or_default(),
+                    running: w.error.is_none(),
+                    detected: u32::try_from(w.queued).unwrap_or(u32::MAX),
+                    last_file: w.last_file,
+                    since_last,
+                    waiting: w.waiting,
+                    error: w.error,
+                }
+            })
+            .collect();
+        let changed = next != self.watches;
+        self.watches = next;
+        changed
     }
 
     pub fn watch_count(&self) -> usize {

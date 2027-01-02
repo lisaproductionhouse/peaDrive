@@ -610,11 +610,6 @@ impl PeaDriveApp {
         );
     }
 
-    /// Smart Upload chưa nối vào lõi: báo rõ thay vì giả lập.
-    pub(crate) fn not_wired(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.push_notification(Notification::info(t(self.lang, Key::NotWiredYet)), cx);
-    }
-
     // ── Tải xuống / tải lên (đưa vào hàng đợi) ────────────────────────────
 
     /// Tải các mục Drive đang chọn về máy: vào thư mục đang mở ở khung Máy tính (chế độ 2 cột)

@@ -22,7 +22,7 @@ use tokio::task::JoinHandle;
 
 use crate::auth::{AccountInfo, AccountList, Auth};
 use crate::config::{load_json, save_json, OAuthConfig, Settings};
-use crate::drive::model::{export_target, About};
+use crate::drive::model::{export_target, About, FolderNode};
 use crate::drive::{ClientPool, DriveClient, DriveFile, DriveRef};
 use crate::engine::{
     EnqueueResult, Manager, QueueView, SessionInfo, SmartRequest, SmartStarted, UploadRequest, UploadStarted, WatchInfo,
@@ -682,6 +682,16 @@ impl Service {
         Ok(file_ids.len())
     }
 
+    /// Các thư mục ghi được (chọn đích Smart Upload), kèm đường dẫn từ gốc.
+    pub async fn writable_folders(&self) -> Result<Vec<FolderChoice>> {
+        self.gate()?;
+        let c = self.client().await?;
+        let write_all = c.grants().await.write_all;
+        let root = c.get_file(&DriveRef { id: "root".into(), resource_key: None }).await?.id;
+        let folders = c.list_folders(MAX_FOLDERS).await?;
+        Ok(folder_paths(&folders, &root, write_all))
+    }
+
     /// Bật chia sẻ "ai có link đều xem được" và trả về link.
     pub async fn share(&self, file_id: &str) -> Result<String> {
         self.gate()?;
@@ -885,6 +895,49 @@ impl Service {
     }
 }
 
+/// Giới hạn số thư mục đọc về khi lập danh sách đích.
+const MAX_FOLDERS: usize = 5000;
+
+/// Một thư mục đích: đường dẫn tên từ gốc, và có nằm trong Drive của tôi không.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderChoice {
+    pub id: String,
+    pub names: Vec<String>,
+    pub mine: bool,
+}
+
+fn folder_paths(folders: &[FolderNode], root: &str, write_all: bool) -> Vec<FolderChoice> {
+    let by_id: std::collections::HashMap<&str, &FolderNode> =
+        folders.iter().map(|f| (f.id.as_str(), f)).collect();
+    let mut out: Vec<FolderChoice> = folders
+        .iter()
+        // Bản public (scope drive.file) chỉ ghi được vào thư mục do app tạo.
+        .filter(|f| write_all || f.is_app_authorized != Some(false))
+        .map(|f| {
+            let mut names = vec![f.name.clone()];
+            let mut parent = f.parents.first();
+            let mine = loop {
+                match parent {
+                    Some(p) if p == root => break true,
+                    // Giới hạn độ sâu để dữ liệu vòng lặp không treo.
+                    Some(p) if names.len() < 32 => match by_id.get(p.as_str()) {
+                        Some(node) => {
+                            names.push(node.name.clone());
+                            parent = node.parents.first();
+                        }
+                        None => break false,
+                    },
+                    _ => break false,
+                }
+            };
+            names.reverse();
+            FolderChoice { id: f.id.clone(), names, mine }
+        })
+        .collect();
+    out.sort_by(|a, b| b.mine.cmp(&a.mine).then_with(|| a.names.cmp(&b.names)));
+    out
+}
+
 /// Chạy việc đĩa đồng bộ ngoài luồng async.
 async fn local_task(f: impl FnOnce() -> std::result::Result<std::path::PathBuf, String> + Send + 'static) -> Result<String> {
     tokio::task::spawn_blocking(f)
@@ -897,6 +950,22 @@ async fn local_task(f: impl FnOnce() -> std::result::Result<std::path::PathBuf, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_paths_follow_parents_and_respect_write_access() {
+        let node = |id: &str, parent: &str, writable: bool| FolderNode {
+            id: id.into(),
+            name: id.to_uppercase(),
+            parents: vec![parent.into()],
+            is_app_authorized: Some(writable),
+        };
+        let folders = [node("a", "root-id", false), node("b", "a", true), node("c", "elsewhere", true)];
+        let public = folder_paths(&folders, "root-id", false);
+        assert_eq!(public.len(), 2, "chỉ thư mục do app tạo");
+        assert_eq!((public[0].names.join("/"), public[0].mine), ("A/B".to_string(), true));
+        assert_eq!((public[1].names.join("/"), public[1].mine), ("C".to_string(), false));
+        assert_eq!(folder_paths(&folders, "root-id", true).len(), 3);
+    }
 
     fn item(authorized: Option<bool>, mime: &str) -> DriveFile {
         DriveFile { mime_type: mime.into(), is_app_authorized: authorized, ..Default::default() }
